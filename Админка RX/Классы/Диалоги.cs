@@ -1,13 +1,17 @@
-﻿using System;
+﻿using Microsoft.OData.Edm;
+using System;
 using System.Collections.Generic;
 using System.Data;
 using System.Drawing;
+using System.Globalization;
 using System.Linq;
 using System.Windows.Forms;
 using System.Xml.Linq;
+using Админка_RX;
 using Админка_RX.Классы;
 using static System.Net.Mime.MediaTypeNames;
 using static Админка_RX.Классы.MetadataRX;
+using static Мониторинг.Resources.Функции.Диалоги;
 
 
 namespace Мониторинг.Resources.Функции
@@ -44,7 +48,7 @@ namespace Мониторинг.Resources.Функции
             var dialog = new Диалоги();
             Form form = new Form
             {
-                Size = new Size(400, 450),
+                //Size = new Size(400, 450),
                 Text = nameForm,
                 StartPosition = FormStartPosition.CenterScreen,
                 TopMost = true,
@@ -86,7 +90,7 @@ namespace Мониторинг.Resources.Функции
             Реквизиты реквизит = new Реквизиты(типВвода, oldValue, Cell);
 
             // Автоматический минимальный размер
-            SetDynamicMinSizeForm();
+            SetDynamicMinSizeForm(ТипФормы.Выбор);
 
             if (!string.IsNullOrEmpty(имяКнопки))
             {
@@ -116,7 +120,7 @@ namespace Мониторинг.Resources.Функции
             }
 
             // Автоматический минимальный размер
-            SetDynamicMinSizeForm();
+            SetDynamicMinSizeForm(ТипФормы.Выбор);
 
             _form.ShowDialog();
             //return реквизит.Значение;
@@ -267,7 +271,7 @@ namespace Мониторинг.Resources.Функции
 
         }
 
-        private static void SetDynamicMinSizeForm()
+        private static void SetDynamicMinSizeForm(ТипФормы типФормы)
         {
             // 1. Принудительно отрисовываем панель, чтобы кнопки получили реальные размеры
             _form.PerformLayout();
@@ -275,6 +279,8 @@ namespace Мониторинг.Resources.Функции
             // 2. Ищем самую широкую кнопку (чтобы окно нельзя было сжать уже, чем она)
             int maxBtnWidth = 0;
             int btnHeight = 0;
+            int height = 0;
+            int width = 0;
 
             foreach (Control c in _form.Controls)
             {
@@ -291,29 +297,66 @@ namespace Мониторинг.Resources.Функции
             // Высота одной кнопки + отступы панели (20 сверху + 20 снизу) + запас 40px на заголовок
             int minFormHeight = btnHeight + 80;
 
-            // 5. Устанавливаем границу
-            _form.MinimumSize = new Size(minFormWidth, minFormHeight);
-            if (_form.Controls.Count < 20)
-                _form.Size = new Size(minFormWidth * _form.Controls.Count / 2, minFormHeight * 2);
-            else if (_form.Controls.Count > 20)
-                _form.Size = new Size(minFormWidth * 5, minFormHeight * 5);
-            else if (_form.Controls.Count == 1)
-                _form.Size = _form.MinimumSize;
-
-
-            if (_form.Controls.Count == 2)
-                _form.Height = _form.Controls[0].Top + _form.Controls[0].Height + _form.Controls[1].Top + _form.Controls[1].Height + 30;
-            else if (_form.Controls.Count == 3)
+            if (типФормы == ТипФормы.Выбор)
             {
-                _form.Height = _form.Controls[0].Top + _form.Controls[0].Height + _form.Controls[2].Top + _form.Controls[2].Height + 30;
-                _form.Width = _form.Controls[0].Width + _form.Controls[1].Width + 65;
-            }
-                
+                // 5. Устанавливаем границу
+                _form.MinimumSize = new Size(minFormWidth, minFormHeight);
+                if (_form.Controls.Count < 20)
+                    _form.Size = new Size(minFormWidth * _form.Controls.Count / 2, minFormHeight * 2);
+                else if (_form.Controls.Count > 20)
+                    _form.Size = new Size(minFormWidth * 5, minFormHeight * 5);
+                else if (_form.Controls.Count == 1)
+                    _form.Size = _form.MinimumSize;
 
-            _form.MinimumSize = new Size(_form.Width, _form.Height);
+                height = _form.Size.Height;
+                width = _form.Size.Width;
+
+                if (_form.Controls.Count == 2)
+                    height = _form.Controls[0].Top + _form.Controls[0].Height + _form.Controls[1].Top + _form.Controls[1].Height + 30;
+                else if (_form.Controls.Count == 3)
+                {
+                    height = _form.Controls[0].Top + _form.Controls[0].Height + _form.Controls[2].Top + _form.Controls[2].Height + 30;
+                    width = _form.Controls[0].Width + _form.Controls[1].Width + 65;
+                }
+
+            }
+
+            if (типФормы == ТипФормы.Фильтр)
+            {
+                if (_form.Controls.Count == 4)
+                {
+                    var button = _form.Controls[0];
+                    var topButton = 0;
+                    var i = 2;
+                    width = 340;
+
+                    if (_form.Controls[3].Visible)
+                        i = 3;
+                    // По последнему
+                    topButton = _form.Controls[i].Top + _form.Controls[i].Height + button.Height + 30;
+
+
+                    // Подвинем кнопку
+
+                    button.Left = width / 2 - (button.Width / 2) - 10;
+                    button.Top = topButton - button.Height - 20;
+                    height = button.Height + topButton;
+                }
+
+
+            }
+
+            _form.MinimumSize = new Size(width, height);
+            _form.Width = width;
+            _form.Height = height;
         }
 
-
+        public enum ТипФормы
+        {
+            Ввод,
+            Выбор,
+            Фильтр
+        }
 
         public class Реквизиты
         {
@@ -556,11 +599,419 @@ namespace Мониторинг.Resources.Функции
 
 
 
+        public class Фильтр
+        {
+            private readonly IEdmProperty _property;
+            private Control _editor;
+            private Control _editor2;          // второе поле для Between
+            ComboBox cmbOperator = new ComboBox();
+            Button button = new Button();
+
+            private IEdmModel EDMModel = null;
+
+            public FilterCondition Result { get; private set; }
+
+
+            public Фильтр(IEdmModel edm, IEdmProperty property)
+            {
+                //InitializeComponent();
+                _property = property;
+                EDMModel = edm;
+
+                var nameForm = $"Фильтр: {property.Name}";
+                Создать(nameForm);
+
+                var имяКнопки = "OK";
+
+                cmbOperator.Items.AddRange(FilterOpRus.ToArray());
+
+                //cmbOperator.Items.AddRange(
+                //    OpMap.Get(property.Type).Cast<object>().Select(op => op.ToString()).ToArray());
+
+                if (property.Type.IsNullable)
+                    cmbOperator.Items.Add(nameof(Фильтр.FilterOp.IsNull));   // + IsNotNull, если хотите
+
+                
+
+                cmbOperator.Left = 10;
+                cmbOperator.Top = 10;
+                cmbOperator.Width = _form.Width - 35;
+                cmbOperator.Height = 20;
+                cmbOperator.Anchor = AnchorStyles.Right | AnchorStyles.Top | AnchorStyles.Left;
+
+                button.Text = имяКнопки;
+                _form.Controls.Add(button);
+                _form.Controls.Add(cmbOperator);
+
+                var t = _property.Type;
+                _editor = CreateEditor(t);
+
+                if (_editor != null)
+                {
+                    _form.Controls.Add(_editor);
+                    _editor.Top = cmbOperator.Top + cmbOperator.Height + 10;
+
+                    _editor2 = CreateEditor(t);
+                    // Есть только когда есть первый
+                    if (_editor2 != null)
+                    {
+                        _editor2.Top = _editor.Top + _editor.Height + 10;
+                        if (!t.IsEntity())
+                            _editor2.Visible = false;
+
+                        _form.Controls.Add(_editor2);
+                    }
+
+                }
+
+                cmbOperator.SelectedIndexChanged += (_, __) => BuildEditor();
+                cmbOperator.SelectedIndex = 0;
+
+                button.Click += (sender, e) => btnOk_Click(sender, e);
+
+                //SetDynamicMinSizeForm(ТипФормы.Фильтр);
+
+                _form.ShowDialog();
+                //return реквизит.Значение;
+                _form.Dispose();
+            }
+
+            public enum FilterOp
+            {
+                Eq, Ne, Gt, Ge, Lt, Le,          // сравнения
+                Between,                          // диапазон: ge value1 and le value2
+                Contains, StartsWith, EndsWith,   // строковые функции
+                IsNull, IsNotNull                // для nullable-полей
+            }
+
+            public List<string> FilterOpRus = new List<string>
+            {
+                "Равно (Eq)", "Не равно (Ne)", "Больше чем (Gt)", "Больше или равно(Ge)", "Меньше (Lt)", "Меньше или равно (Le)",          // сравнения
+                "(Between)",                          // диапазон: ge value1 and le value2
+                "Строка содержит указанную подстроку (Contains)", "Строка начинается с указанной подстроки (StartsWith)", "Строка заканчивается указанной подстрокой (EndsWith)",   // строковые функции
+                "Пустые (IsNull)", "Не пустые (IsNotNull)"                // для nullable-полей
+            };
+
+            public string GetRusFilterOp(FilterOp op)
+            {
+                return FilterOpRus.FirstOrDefault(x => x.Contains(op.ToString()));
+            }
+
+            public class FilterCondition
+            {
+                public string PropertyName { get; set; }
+                public IEdmTypeReference Type { get; set; }  // тип свойства из EDM
+                public FilterOp Op { get; set; }
+                public object Value { get; set; }
+                public object Value2 { get; set; }           // только для Between
+            }
+
+            public static class OpMap
+            {
+                private static readonly FilterOp[] EqualityOnly =
+                    { Фильтр.FilterOp.Eq, Фильтр.FilterOp.Ne };
+                private static readonly FilterOp[] Comparable =
+                    { Фильтр.FilterOp.Eq, Фильтр.FilterOp.Ne, Фильтр.FilterOp.Gt, Фильтр.FilterOp.Ge, Фильтр.FilterOp.Lt, Фильтр.FilterOp.Le, Фильтр.FilterOp.Between };
+                private static readonly FilterOp[] StringOps =
+                    { Фильтр.FilterOp.Eq, Фильтр.FilterOp.Ne, Фильтр.FilterOp.Contains, Фильтр.FilterOp.StartsWith, Фильтр.FilterOp.EndsWith };
+
+                public static FilterOp[] Get(IEdmTypeReference type)
+                {
+                    var primitive = type.AsPrimitive();
+                    var kind = primitive != null ? primitive.PrimitiveKind() : (EdmPrimitiveTypeKind?)null;
+
+                    if (kind == EdmPrimitiveTypeKind.String)
+                        return StringOps;
+
+                    switch (kind)
+                    {
+                        case EdmPrimitiveTypeKind.Int16:
+                        case EdmPrimitiveTypeKind.Int32:
+                        case EdmPrimitiveTypeKind.Int64:
+                        case EdmPrimitiveTypeKind.Single:
+                        case EdmPrimitiveTypeKind.Double:
+                        case EdmPrimitiveTypeKind.Decimal:
+                        case EdmPrimitiveTypeKind.Date:
+                        case EdmPrimitiveTypeKind.DateTimeOffset:
+                            return Comparable;
+                    }
+
+                    if (type.IsEnum())
+                        return EqualityOnly;
+
+                    return EqualityOnly;
+                }
+            }
+
+            private void BuildEditor()
+            {
+                if (_editor2 != null && !_property.Type.IsEntity())
+                    _editor2.Visible = false;
+
+                var op = (FilterOp)Enum.Parse(typeof(FilterOp), ((string)cmbOperator.SelectedItem).Split('(')[1].TrimEnd(')'));
+                if (op == Фильтр.FilterOp.IsNull || op == Фильтр.FilterOp.IsNotNull) return;
+
+                if ((op == Фильтр.FilterOp.Between || _property.Type.IsEntity()) && _editor2 != null)
+                    _editor2.Visible = true;
+
+                SetDynamicMinSizeForm(ТипФормы.Фильтр);
+            }
+
+            private Control CreateEditor(IEdmTypeReference t)
+            {
+
+                if (t.IsEntity())
+                {
+                    // Когда первый реквизит
+                    if (_editor == null)
+                    {
+                        var properties = ((IEdmEntityType)t.Definition).Properties().Where(p => p.PropertyKind == EdmPropertyKind.Structural);
+
+                        var editor = new ComboBox
+                        {
+                            Width = cmbOperator.Width,
+                            Anchor = AnchorStyles.Right | AnchorStyles.Top | AnchorStyles.Left,
+                            Left = 10,
+                            Height = 30
+                        };
+
+                        editor.Items.AddRange(properties.Select(p => p.Name).ToArray());
+                        return editor;
+
+                    }
+                    else
+                    {
+                        return new TextBox
+                        {
+                            Width = cmbOperator.Width,
+                            Anchor = AnchorStyles.Right | AnchorStyles.Top | AnchorStyles.Left,
+                            Left = 10,
+                            Height = 30
+                        };
+                    }
+
+                }
+
+                if (t.IsString() || t.IsGuid())
+                {
+                    return new TextBox
+                    {
+                        Width = cmbOperator.Width,
+                        Anchor = AnchorStyles.Right | AnchorStyles.Top | AnchorStyles.Left,
+                        Left = 10,
+                        Height = 30
+                    };
+                }
+
+                if (t.IsInt32() || t.IsInt16() || t.IsInt64())
+                {
+                    return new NumericUpDown
+                    {
+                        Width = cmbOperator.Width,
+                        Left = 10,
+                        Height = 30,
+                        Minimum = decimal.MinValue,
+                        Maximum = decimal.MaxValue,
+                        Anchor = AnchorStyles.Right | AnchorStyles.Top | AnchorStyles.Left
+                    };
+                }
+
+                if (t.IsDecimal())
+                {
+                    return new NumericUpDown
+                    {
+                        Width = cmbOperator.Width,
+                        Left = 10,
+                        Height = 30,
+                        DecimalPlaces = 2,
+                        Minimum = decimal.MinValue,
+                        Maximum = decimal.MaxValue,
+                        Anchor = AnchorStyles.Right | AnchorStyles.Top | AnchorStyles.Left
+                    };
+                }
+
+                if (t.IsDate() || t.IsDateTimeOffset())
+                {
+                    return new DateTimePicker
+                    {
+                        Width = cmbOperator.Width,
+                        Format = DateTimePickerFormat.Short,
+                        Anchor = AnchorStyles.Right | AnchorStyles.Top | AnchorStyles.Left,
+                        Left = 10,
+                        Height = 30
+                    };
+                }
+
+                if (t.IsBoolean())
+                {
+                    var cb = new ComboBox
+                    {
+                        Width = cmbOperator.Width,
+                        DropDownStyle = ComboBoxStyle.DropDownList,
+                        Anchor = AnchorStyles.Right | AnchorStyles.Top | AnchorStyles.Left,
+                        Left = 10,
+                        Height = 30
+                    };
+                    cb.Items.AddRange(new object[] { "true", "false" });
+                    cb.SelectedIndex = 0;
+                    return cb;
+                }
+
+                if (t.IsEnum())
+                {
+                    var cb = new ComboBox
+                    {
+                        Width = cmbOperator.Width,
+                        DropDownStyle = ComboBoxStyle.DropDownList,
+                        Anchor = AnchorStyles.Right | AnchorStyles.Top | AnchorStyles.Left,
+                        Left = 10,
+                        Height = 30
+                    };
+                    foreach (var m in t.AsEnum().EnumDefinition().Members)
+                        cb.Items.Add(m.Name);
+                    if (cb.Items.Count > 0)
+                        cb.SelectedIndex = 0;
+                    return cb;
+                }
+
+                return null;
+            }
+
+            private object ReadValue(Control c)
+            {
+                if (c is NumericUpDown)
+                    return ((NumericUpDown)c).Value;
+
+                if (c is DateTimePicker)
+                    return ((DateTimePicker)c).Value;
+
+                if (c is TextBox)
+                {
+                    var text = ((TextBox)c).Text;
+                    return string.IsNullOrWhiteSpace(text) ? (object)null : text;
+                }
+
+                if (c is ComboBox)
+                {
+                    var cb = (ComboBox)c;
+                    if (_property.Type.IsBoolean())
+                        return (object)bool.Parse((string)cb.SelectedItem);
+                    return cb.SelectedItem;
+                }
+
+                return null;
+            }
+
+            private void btnOk_Click(object sender, EventArgs e)
+            {
+                var op = (FilterOp)Enum.Parse(typeof(FilterOp), ((string)cmbOperator.SelectedItem).Split('(')[1].TrimEnd(')'));
+                Result = new FilterCondition
+                {
+                    PropertyName = _property.Name,
+                    Type = _property.Type,
+                    Op = op,
+                    Value = ReadValue(_editor),
+                    Value2 = op == Фильтр.FilterOp.Between || _property.Type.IsEntity() ? ReadValue(_editor2) : null
+                };
+
+                if (op != Фильтр.FilterOp.IsNull && op != Фильтр.FilterOp.IsNotNull && Result.Value == null)
+                {
+                    MessageBox.Show("Укажите значение");
+
+                    _form.DialogResult = DialogResult.None;
+                    _form.Close();
+                    return;
+                }
+                _form.DialogResult = DialogResult.OK;
+                _form.Close();
+                return;
+            }
+
+
+
+        }
+
+        public static class ODataFilterBuilder
+        {
+            public static string Build(IReadOnlyList<Фильтр.FilterCondition> conditions)
+            {
+                var parts = new List<string>();
+                foreach (var c in conditions)
+                {
+                    var s = BuildOne(c);
+                    if (s != null) parts.Add(s);
+                }
+                return string.Join(" and ", parts);
+            }
+
+            public static string BuildOne(Фильтр.FilterCondition c)
+            {
+                if (c.Op == Фильтр.FilterOp.IsNull) return c.PropertyName + " eq null";
+                if (c.Op == Фильтр.FilterOp.IsNotNull) return c.PropertyName + " ne null";
+                if (c.Value == null) return null;
+
+                switch (c.Op)
+                {
+                    case Фильтр.FilterOp.Between:
+                        return string.Format("{0} ge {1} and {0} le {2}",
+                            c.PropertyName, Format(c.Type, c.Value), Format(c.Type, c.Value2));
+                    case Фильтр.FilterOp.Contains:
+                        return string.Format("contains({0}, {1})", c.PropertyName, Format(c.Type, c.Value));
+                    case Фильтр.FilterOp.StartsWith:
+                        return string.Format("startswith({0}, {1})", c.PropertyName, Format(c.Type, c.Value));
+                    case Фильтр.FilterOp.EndsWith:
+                        return string.Format("endswith({0}, {1})", c.PropertyName, Format(c.Type, c.Value));
+                    default:
+                        return string.Format("{0} {1} {2}", c.PropertyName, OpToStr(c.Op), Format(c.Type, c.Value));
+                }
+            }
+
+            static string OpToStr(Фильтр.FilterOp op)
+            {
+                switch (op)
+                {
+                    case Фильтр.FilterOp.Eq: return "eq";
+                    case Фильтр.FilterOp.Ne: return "ne";
+                    case Фильтр.FilterOp.Gt: return "gt";
+                    case Фильтр.FilterOp.Ge: return "ge";
+                    case Фильтр.FilterOp.Lt: return "lt";
+                    case Фильтр.FilterOp.Le: return "le";
+                    default: throw new ArgumentOutOfRangeException("op");
+                }
+            }
+
+            static string Format(IEdmTypeReference type, object value)
+            {
+                var prim = type.AsPrimitive();
+                var kind = prim.PrimitiveKind();
+
+                switch (kind)
+                {
+                    case EdmPrimitiveTypeKind.String:
+                        return "'" + ((string)value).Replace("'", "''") + "'";
+                    case EdmPrimitiveTypeKind.Boolean:
+                        return (bool)value ? "true" : "false";
+                    case EdmPrimitiveTypeKind.Guid:
+                        return "guid'" + value + "'";
+                    case EdmPrimitiveTypeKind.Date:
+                        return "date'" + ((DateTime)value).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + "'";
+                    case EdmPrimitiveTypeKind.DateTimeOffset:
+                        return "datetimeoffset'" + ((DateTime)value).ToString("yyyy-MM-ddTHH:mm:sszzz", CultureInfo.InvariantCulture) + "'";
+                    case EdmPrimitiveTypeKind.Decimal:
+                        return ((decimal)value).ToString(CultureInfo.InvariantCulture);
+                    case EdmPrimitiveTypeKind.Double:
+                    case EdmPrimitiveTypeKind.Single:
+                        return Convert.ToDouble(value).ToString("R", CultureInfo.InvariantCulture);
+                    default:
+                        return Convert.ToString(value, CultureInfo.InvariantCulture);
+                }
+            }
+        }
 
 
         /*
          * АРХИВ
-         
+
 
         /// <summary>
         /// Старый выбор
@@ -622,7 +1073,7 @@ namespace Мониторинг.Resources.Функции
 
             return тип;
         }
-         
+
 
          */
 

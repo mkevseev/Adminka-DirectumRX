@@ -8,9 +8,9 @@ using System.Windows.Forms;
 using System.Windows.Forms.VisualStyles;
 using Админка_RX.Классы;
 using Мониторинг.Resources.Функции;
-using static Админка_RX.FilterDialog;
 using static Админка_RX.Классы.MetadataRX;
 using static Админка_RX.Классы.Функции;
+using static Мониторинг.Resources.Функции.Диалоги;
 
 namespace Админка_RX
 {
@@ -66,22 +66,23 @@ namespace Админка_RX
                 filtrMenuItem.Click += FiltrMenuItemMenuItem_Click;
                 contextMenuFiltr.Items.AddRange(new[] { filtrMenuItem });
 
+                Выбрать.Visible = false;
+
                 if (ТипЗапуска == ТипЗапускаФормы.ИзменениеРеквизитов)
                 {
                     contextMenu.Items.Add("Выбрать запись");
                     //contextMenu.Items.Add("Вставить");
                     // Привязка события для выбора варианта из контекстного меню  
+                    Выбрать.Visible = true;
                 }
                 else if (ТипЗапуска == ТипЗапускаФормы.МассовоеИзменениеРеквизитов)
                 {
-                    Выбрать.Visible = false;
-
                     // добавляем элементы в меню
                     contextMenu.Items.AddRange(new[] { MassiveFillMenuItem, createMenuItem, whereUsedMenuItem });
                 }
                 else if (ТипЗапуска == ТипЗапускаФормы.ИсторияРаботы)
                 {
-                    Выбрать.Visible = false;
+
                     if (!ЛистФильтра.ContainsKey("UserId"))
                         ЛистФильтра.Add("UserId", long.Parse(Ид));
 
@@ -97,8 +98,6 @@ namespace Админка_RX
                 }
                 else if (ТипЗапуска == ТипЗапускаФормы.Просмотр)
                 {
-                    Выбрать.Visible = false;
-
                     // добавляем элементы в меню
                     contextMenu.Items.AddRange(new[] { createMenuItem, whereUsedMenuItem });
                 }
@@ -108,7 +107,7 @@ namespace Админка_RX
 
                 bool isFiltr = !string.IsNullOrEmpty(фильтр);
 
-                ЭлементEdmМодели = ПолучитьЭлементEdmМодели(EDMModel, Тип);
+                ЭлементEdmМодели = ПолучитьНабор(EDMModel, Тип);
                 ТипОбъекта = ЭлементEdmМодели.EntityType();
                 ВсеРеквизиты = ТипОбъекта.Properties().ToList();
                 НавигационныеРеквизиты = ТипОбъекта.NavigationProperties().ToList();
@@ -190,12 +189,12 @@ namespace Админка_RX
 
                         var columIndx = Таблица.Columns[name].Index;
                         var cell = Таблица.Rows[строкаInd].Cells[columIndx];
-                       
+
 
                         // Сразу добавим меню
                         cell.ContextMenuStrip = contextMenu;
 
-                       
+
                         if (типРеквизита == MetadataRX.ТипРеквизита.Обычный)
                         {
                             cell.Value = value;
@@ -264,7 +263,7 @@ namespace Админка_RX
 
         private void Выбрать_Click(object sender, EventArgs e)
         {
-            if (ТипЗапуска != ТипЗапускаФормы.ИсторияРаботы)
+            if (ТипЗапуска == ТипЗапускаФормы.ИзменениеРеквизитов)
             {
                 var selects = Таблица.SelectedCells;
                 var rowsInd = new List<int>();
@@ -414,7 +413,6 @@ namespace Админка_RX
 
             foreach (DataGridViewCell cell in selects)
             {
-
                 var columIndx = Фильтр.Columns["Id"].Index;
                 int rowInd = cell.RowIndex;
                 int columnInd = cell.ColumnIndex;
@@ -422,20 +420,26 @@ namespace Админка_RX
 
                 var property = ТипОбъекта.FindProperty(name);
 
-                var типРеквизита = ПолучитьТипРеквизита(property);
+                var type = property.Type;
 
-                //if (типРеквизита == ТипРеквизита.Обычный)
-                //{
-                    ТипВвода типВвода = ТипВвода.Все;
+                var f = new Диалоги.Фильтр(EDMModel, property);
 
-                    // Сменим тип ввода
-                    ОпределитьТипВвода(ПолучитьИмяТипаРеквизита(property), ref типВвода);
+                if (f.Result == null)
+                    return;
 
-                    var dialog = Диалоги.Создать("Выбор");
+                var result = f.Result;
 
-                Диалоги.Выбрать("Выбор", new List<string> { "выавыаываыва", "аваыаыаывывавы выавыаываыва", "аваыаыаывывавы" }.AsEnumerable());
+                var фильтр = Диалоги.ODataFilterBuilder.BuildOne(f.Result);
 
-                    //var conditions = new List<FilterCondition>();
+                Фильтр.Rows[rowInd].Cells[columnInd].Value = фильтр;
+
+
+
+                //    var dialog = Диалоги.Создать("Выбор");
+
+                //Диалоги.Выбрать("Выбор", new List<string> { "выавыаываыва", "аваыаыаывывавы выавыаываыва", "аваыаыаывывавы" }.AsEnumerable());
+
+                //var conditions = new List<FilterCondition>();
 
                 //using (var dlg = new FilterDialog(property))
                 //    if (dlg.ShowDialog(this) == DialogResult.OK)
@@ -605,7 +609,8 @@ namespace Админка_RX
                 {
                     MetadataRX.ТипВвода типВвода = MetadataRX.ТипВвода.Все;
                     MetadataRX.ОпределитьТипВвода(ПолучитьИмяТипаРеквизита(property), ref типВвода);
-                    фильтр.Add($"{MetadataRX.ПолучитьСтрокуФильтра(типВвода, name, val)}");
+                    фильтр.Add($"{val}");
+                    //фильтр.Add($"{MetadataRX.ПолучитьСтрокуФильтра(типВвода, name, val)}");
 
                 }
 
@@ -689,8 +694,8 @@ namespace Админка_RX
             if (e.Button == MouseButtons.Right)
             {
                 var f = Фильтр.HitTest(e.X, e.Y);
-
-                Фильтр.CurrentCell = Фильтр[f.ColumnIndex, f.RowIndex];
+                if (f.ColumnIndex != -1 && f.RowIndex != -1)
+                    Фильтр.CurrentCell = Фильтр[f.ColumnIndex, f.RowIndex];
             }
         }
 

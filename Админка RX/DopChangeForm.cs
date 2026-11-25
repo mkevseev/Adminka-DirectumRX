@@ -55,7 +55,7 @@ namespace Админка_RX
                 //List<string> допРеквизиты = new List<string>();
                 //IDictionary<string, object> всеРеквизиты = new Dictionary<string, object>();
 
-                ЭлементEdmМодели = ПолучитьЭлементEdmМодели(EDMModel, Тип);
+                ЭлементEdmМодели = ПолучитьНабор(EDMModel, Тип);
                 ТипОбъекта = ЭлементEdmМодели.EntityType();
                 ВсеРеквизиты = ТипОбъекта.Properties().ToList();
                 НавигационныеРеквизиты = ТипОбъекта.NavigationProperties().ToList();

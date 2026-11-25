@@ -25,9 +25,9 @@ namespace Админка_RX
     {
         readonly Properties.Settings Параметры = Properties.Settings.Default;
 
-        Dictionary<IEdmEntityType, IEdmEntitySet> ТипИТипСущности = new Dictionary<IEdmEntityType, IEdmEntitySet>();
-        Dictionary<IEdmEntityType, IEdmEntitySet> ВсеТипИТипСущности = new Dictionary<IEdmEntityType, IEdmEntitySet>();
-        public static IEnumerable<XElement> ТипыКоллекции = null;
+        List<IEdmEntitySet> ВсеНаборы = new List<IEdmEntitySet>();
+        List<IEdmEntitySet> Наборы = new List<IEdmEntitySet>();
+        public static IEnumerable<NavigationPropertyCollections> ТипыКоллекции = null;
         public static List<IEdmStructuredType> БазовыеТипы = new List<IEdmStructuredType>();
         public static List<string> ТипыСущностей = new List<string>();
         public static DataSet МАКСИД = null;
@@ -133,16 +133,19 @@ namespace Админка_RX
                     // ОДата для поискоа и изменений
                     ODATAClient = DirectumRX.ODataClient();
                     // Найдём вообще все типы по которым можно работать
-                    ВсеТипИТипСущности = MetadataRX.GetAllEntityTypesAndEntitySet(EDMModel);
+                    ВсеНаборы = MetadataRX.ПолучитьВсеНаборы(EDMModel);
                     // Найдём реквизиты коллекции, правятся они в основной сущности
                     ТипыКоллекции = MetadataRX.ПолучитьНавигационноеСвойствоКоллекцию();
+
+                    БазовыеТипы = MetadataRX.ПолучитьВсеБазовыеТипы(ВсеНаборы);
+
                     // Уберём всё лишнее
-                    ТипИТипСущности = MetadataRX.УбратьЛишниеТипы(ВсеТипИТипСущности, ТипыКоллекции);
-                    БазовыеТипы = MetadataRX.ПолучитьВсеБазовыеТипы(ТипИТипСущности);
+                    Наборы = MetadataRX.УбратьЛишниеНаборы(ВсеНаборы, БазовыеТипы, ТипыКоллекции);
+                    
 
                     МАКСИД = Параметры.МаксИД;
 
-                    if (МАКСИД == null || МАКСИД.Tables.Count != ТипИТипСущности.Count)
+                    if (МАКСИД == null || МАКСИД.Tables.Count != Наборы.Count)
                         МАКСИД = new DataSet();
 
                     // Русификация
@@ -152,14 +155,15 @@ namespace Админка_RX
                         Файлы = new DataSet();
 
                     // Для массового изменения
-                    foreach (var item in ТипИТипСущности)
+                    foreach (var set in Наборы)
                     {
+                        var entityType = set.EntityType();
                         #region Заполнение таблиц
 
-                        if (!МАКСИД.Tables.Contains(item.Value.Name))
+                        if (!МАКСИД.Tables.Contains(set.Name))
                         {
                             // Создать новую таблицу  
-                            DataTable dataTable = new DataTable(item.Value.Name);
+                            DataTable dataTable = new DataTable(set.Name);
                             dataTable.Columns.Add("MaxId", typeof(long));
 
                             DataRow _ravi = dataTable.NewRow();
@@ -177,15 +181,15 @@ namespace Админка_RX
 
                         #region Русификация
 
-                        if (!Файлы.Tables.Contains(item.Key.Name))
+                        if (!Файлы.Tables.Contains(entityType.Name))
                         {
                             // Создать новую таблицу  
-                            DataTable dataTable = new DataTable(item.Key.Name);
+                            DataTable dataTable = new DataTable(entityType.Name);
                             dataTable.Columns.Add("Type", typeof(string));
                             // Добавим ТипСущности Для удобства и создадим первую и последнюю строку таблицы 
                             if (dataTable.Rows.Count == 0)
                                 dataTable.Rows.Add();
-                            dataTable.Rows[0][0] = item.Value;
+                            dataTable.Rows[0][0] = set;
                             Файлы.Tables.Add(dataTable);
 
                         }
@@ -319,7 +323,7 @@ namespace Админка_RX
 
         private void МассовоеИзменениеРеквизитов_Click(object sender, EventArgs e)
         {
-            var names = ТипИТипСущности.Select(s => s.Value.Name);
+            var names = Наборы.Select(s => s.Name);
             var тип = Диалоги.Выбрать("Выбор", names);
 
             if (string.IsNullOrEmpty(тип))
@@ -364,7 +368,7 @@ namespace Админка_RX
 
         private void Поиск_Click(object sender, EventArgs e)
         {
-            var names = ТипИТипСущности.Select(s => s.Value.Name);
+            var names = Наборы.Select(s => s.Name);
             var тип = Диалоги.Выбрать("Выбор", names);
 
             if (string.IsNullOrEmpty(тип))
@@ -429,11 +433,11 @@ namespace Админка_RX
             }
 
 
-            var типы = MetadataRX.УбратьЛишнихНаследников(ТипИТипСущности, БазовыеТипы, лист);
+            //var типы = MetadataRX.УбратьЛишнихНаследников(Наборы, БазовыеТипы, лист);
 
 
             // Создадим диалог и получим нажатую кнопку
-            кнопка = Диалоги.Выбрать("Выбор", типы);
+            кнопка = Диалоги.Выбрать("Выбор", лист);
 
 
 
@@ -471,11 +475,11 @@ namespace Админка_RX
             }
 
 
-            var типы = MetadataRX.УбратьЛишнихНаследников(ТипИТипСущности, БазовыеТипы, лист);
+            //var типы = MetadataRX.УбратьЛишнихНаследников(Наборы, БазовыеТипы, лист);
 
 
             // Создадим диалог и получим нажатую кнопку
-            кнопка = Диалоги.Выбрать("Выбор", типы.AsEnumerable());
+            кнопка = Диалоги.Выбрать("Выбор", лист.AsEnumerable());
 
             if (!string.IsNullOrEmpty(кнопка))
             {
@@ -609,11 +613,11 @@ namespace Админка_RX
             }
 
 
-            var типы = MetadataRX.УбратьЛишнихНаследников(ТипИТипСущности, БазовыеТипы, лист);
+            //var типы = MetadataRX.УбратьЛишнихНаследников(Наборы, БазовыеТипы, лист);
 
 
             // Создадим диалог и получим нажатую кнопку
-            кнопка = Диалоги.Выбрать("Выбор", типы.AsEnumerable());
+            кнопка = Диалоги.Выбрать("Выбор", лист.AsEnumerable());
 
             if (!string.IsNullOrEmpty(кнопка))
                 ГдеИспользуется(кнопка, ид);
@@ -625,6 +629,8 @@ namespace Админка_RX
         public async void ГдеИспользуется(string тип, string ид)
         {
             var allFindRef = MetadataRX.FindPropertiesReferencingEntity(EDMModel, тип);
+            //parent
+            allFindRef = allFindRef.Where(a => ТипыКоллекции.Any(f => f.Name != a)).ToList(); 
 
             var list = new List<(string, IDictionary<string, object>)>
             {
@@ -650,9 +656,9 @@ namespace Админка_RX
 
                     waiting.Текст(item);
 
-                    var ЭлементEdmМодели = ПолучитьЭлементEdmМодели(EDMModel, type);
+                    var ЭлементEdmМодели = ПолучитьНабор(EDMModel, type);
                     var ТипОбъекта = ЭлементEdmМодели.EntityType();
-                    var НавигационныеРеквизиты = ТипОбъекта.NavigationProperties().ToList();
+                    var НавигационныеРеквизиты = ТипОбъекта.NavigationProperties().Where(p => p.Name == rec).ToList();
                     var ИменаНавигРеквиз = НавигационныеРеквизиты.Select(i => i.Name).ToList();
 
                     var fil = $"{rec}/Id eq {значениеРХ.First()["Id"].ToString()}";
@@ -677,6 +683,10 @@ namespace Админка_RX
                 {
 
                 }
+            }
+            else
+            {
+
             }
         }
 

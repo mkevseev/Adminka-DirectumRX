@@ -65,7 +65,7 @@ namespace Админка_RX
 
 
 
-                ЭлементEdmМодели = ПолучитьЭлементEdmМодели(EDMModel, Тип);
+                ЭлементEdmМодели = ПолучитьНабор(EDMModel, Тип);
                 ТипОбъекта = ЭлементEdmМодели.EntityType();
                 ВсеРеквизиты = ТипОбъекта.Properties().ToList();
                 НавигационныеРеквизиты = ТипОбъекта.NavigationProperties().ToList();
@@ -480,7 +480,7 @@ namespace Админка_RX
                         {
                             var типСущ = ЭлементEdmМодели.FindNavigationTarget(property as IEdmNavigationProperty); // Тип данных
 
-                            var элементEdmМоделиКоллекции = MetadataRX.ПолучитьЭлементEdmМодели(edmModel, типСущ.Name);
+                            var элементEdmМоделиКоллекции = MetadataRX.ПолучитьНабор(edmModel, типСущ.Name);
 
                             var структурныйТипКоллекции = MetadataRX.ПолучитьСтруктурированныйТип(элементEdmМоделиКоллекции);
                             // Получим все имена и типы реквизитов типа сущности для дальнейшего сравнения 

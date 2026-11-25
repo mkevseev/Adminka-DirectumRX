@@ -293,7 +293,7 @@ namespace Админка_RX.Классы
 
                 var odataBatchRequest = new ODataBatch(oDataClient);
 
-                var элементEdmМодели = MetadataRX.ПолучитьЭлементEdmМодели(edmModel, Имя);
+                var элементEdmМодели = MetadataRX.ПолучитьНабор(edmModel, Имя);
 
                 var структурныйТип = MetadataRX.ПолучитьСтруктурированныйТип(элементEdmМодели);
                 // Получим все имена и типы реквизитов типа сущности для дальнейшего сравнения 
@@ -350,7 +350,7 @@ namespace Админка_RX.Классы
                         var NavigProperties = типОбъекта.NavigationProperties().Where(s => s.Name == name);
                         var типСущ = элементEdmМодели.FindNavigationTarget(NavigProperties.First()); // Тип данных
 
-                        var элементEdmМоделиКоллекции = MetadataRX.ПолучитьЭлементEdmМодели(edmModel, типСущ.Name);
+                        var элементEdmМоделиКоллекции = MetadataRX.ПолучитьНабор(edmModel, типСущ.Name);
 
                         var структурныйТипКоллекции = MetadataRX.ПолучитьСтруктурированныйТип(элементEdmМоделиКоллекции);
                         // Получим все имена и типы реквизитов типа сущности для дальнейшего сравнения 

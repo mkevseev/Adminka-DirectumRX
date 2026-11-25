@@ -21,7 +21,7 @@ using static System.Net.WebRequestMethods;
 namespace Админка_RX.Классы
 {
 
-    internal class MetadataRX
+    public class MetadataRX
     {
         private static Properties.Settings Параметры = Properties.Settings.Default;
 
@@ -191,7 +191,7 @@ namespace Админка_RX.Классы
             return значения;
         }
 
-        public static IEdmEntitySet ПолучитьЭлементEdmМодели(IEdmModel edm, string имя)
+        public static IEdmEntitySet ПолучитьНабор(IEdmModel edm, string имя)
         {
 
             try
@@ -204,6 +204,21 @@ namespace Админка_RX.Классы
 
         }
 
+        public static IEdmEntitySet ПолучитьНабор(IEdmModel model, IEdmEntityType entityType)
+        {
+            IEdmEntitySet entitySet = null;
+            // Проходим по всем контейнерам в модели
+            foreach (var container in model.SchemaElements.OfType<IEdmEntityContainer>())
+            {
+                entitySet = container.EntitySets().FirstOrDefault(s => s.EntityType() == entityType);
+                if (entitySet != null)
+                    continue;
+            }
+
+            return entitySet;
+        }
+
+
         public static IEdmEntitySet ПолучитьРеквизитыТипаРеквизита(IEdmModel edm, string имя)
         {
             var elements = edm.EntityContainer.Elements;
@@ -214,7 +229,7 @@ namespace Админка_RX.Классы
 
                 IEdmCollectionType edmCollectionType = (IEdmCollectionType)entity.Type;
                 IEdmType edmType = edmCollectionType.ElementType.Definition;
-                
+
                 IEdmEntityType edmStructuredType = edmType as IEdmEntityType;
                 if (имя == edmStructuredType.Name)
                     return entity;
@@ -233,7 +248,7 @@ namespace Админка_RX.Классы
         public static List<string> ПолучитьИменаНаследников(IEdmModel edm, string тип)
         {
 
-            var элементEdmМодели = MetadataRX.ПолучитьЭлементEdmМодели(edm, тип);
+            var элементEdmМодели = MetadataRX.ПолучитьНабор(edm, тип);
             var структурныйТип = MetadataRX.ПолучитьСтруктурированныйТип(элементEdmМодели);
 
             var значения = new List<string>();
@@ -268,7 +283,7 @@ namespace Админка_RX.Классы
             if (string.IsNullOrEmpty(тип))
                 return list;
 
-            var элементEdmМодели = MetadataRX.ПолучитьЭлементEdmМодели(edm, тип);
+            var элементEdmМодели = MetadataRX.ПолучитьНабор(edm, тип);
             var структурныйТип = MetadataRX.ПолучитьСтруктурированныйТип(элементEdmМодели);
 
 
@@ -300,7 +315,7 @@ namespace Админка_RX.Классы
 
             foreach (var тип in типыСущностей)
             {
-                var элементEdmМодели = MetadataRX.ПолучитьЭлементEdmМодели(edm, тип);
+                var элементEdmМодели = MetadataRX.ПолучитьНабор(edm, тип);
                 if (элементEdmМодели != null)
                 {
                     var структурныйТип = MetadataRX.ПолучитьСтруктурированныйТип(элементEdmМодели);
@@ -414,10 +429,10 @@ namespace Админка_RX.Классы
         public static string ПолучитьИмяТипаРеквизита(IEdmProperty property)
         {
             if (property.PropertyKind == EdmPropertyKind.Navigation)
-            return ((IEdmEntityType)property.Type.Definition).Name;
+                return ((IEdmEntityType)property.Type.Definition).Name;
             if (property.PropertyKind == EdmPropertyKind.Structural)
                 return ((IEdmPrimitiveType)property.Type.Definition).Name;
-            
+
 
             return ((IEdmEntityType)property.Type.Definition).Name;
         }
@@ -451,12 +466,12 @@ namespace Админка_RX.Классы
                 if (типРеквизита == ТипРеквизита.Сущность)
                     if (!лист.ContainsKey(propertyName))
                         лист.Add(propertyName, elementName);
-                
+
 
                 if (типРеквизита == ТипРеквизита.Коллекция)
                     if (!лист.ContainsKey(propertyName))
                         лист.Add(propertyName, elementName);
-                
+
 
             }
 
@@ -551,7 +566,7 @@ namespace Админка_RX.Классы
         {
             IDictionary<string, object> изменения = new Dictionary<string, object>();
 
-            var элементEdmМодели = MetadataRX.ПолучитьЭлементEdmМодели(edmModel, Имя);
+            var элементEdmМодели = MetadataRX.ПолучитьНабор(edmModel, Имя);
 
             var структурныйТип = MetadataRX.ПолучитьСтруктурированныйТип(элементEdmМодели);
             // Получим все имена и типы реквизитов типа сущности для дальнейшего сравнения 
@@ -575,7 +590,7 @@ namespace Админка_RX.Классы
 
             foreach (var тип in типы)
             {
-                var элементEdmМодели = MetadataRX.ПолучитьЭлементEdmМодели(edm, тип);
+                var элементEdmМодели = MetadataRX.ПолучитьНабор(edm, тип);
 
                 var структурныйТип = MetadataRX.ПолучитьСтруктурированныйТип(элементEdmМодели);
 
@@ -642,17 +657,16 @@ namespace Админка_RX.Классы
         #region Новый код
 
 
-        public static Dictionary<IEdmEntityType, IEdmEntitySet> GetAllEntityTypesAndEntitySet(IEdmModel model)
+        public static List<IEdmEntitySet> ПолучитьВсеНаборы(IEdmModel model)
         {
+            var result = new List<IEdmEntitySet>();
             if (model == null)
-                return new Dictionary<IEdmEntityType, IEdmEntitySet>();
-
-            var result = new Dictionary<IEdmEntityType, IEdmEntitySet>();
+                return result;
 
             var elements = model.SchemaElements.ToList();
 
             if (elements == null || !elements.Any())
-                return new Dictionary<IEdmEntityType, IEdmEntitySet>();
+                return result;
 
             var listSort = elements.OfType<IEdmEntityType>().Select(n => n.Name).Cast<string>().ToList();
 
@@ -660,13 +674,12 @@ namespace Админка_RX.Классы
 
             foreach (var item in listSort)
             {
-                if (item.EndsWith("VersionsDto") || item.EndsWith("TrackingDto"))
-                    continue;
+                //if (item.EndsWith("VersionsDto") || item.EndsWith("TrackingDto"))
+                //    continue;
 
-                if (item == "IAssignmentBaseDto")
-                {
-                    var f = item;
-                }
+                //if (item == "IAssignmentBaseDto")
+                //    continue;
+
 
                 var entity = elements.OfType<IEdmEntityType>().FirstOrDefault(n => n.Name == item);
 
@@ -682,64 +695,53 @@ namespace Админка_RX.Классы
                     continue;
 
                 // 3. Ищем EntitySet именно для этого типа
-                var entitySets = GetEntitySetsForType(model, entity);
+                var entitySet = ПолучитьНабор(model, entity);
 
-                if (!НужныйТипСущности(entity))
-                    continue;
+                //if (!НужныйТипСущности(entity))
+                //    continue;
 
                 // Если у типа нет своего EntitySet — значит, он используется только как свойство/навигация у других.
                 // По твоей задаче такие типы нам не нужны.
-                if (!entitySets.Any())
+                if (entitySet == null)
                     continue;
 
-                // Берём первый попавшийся EntitySet (обычно он один)
-                var set = entitySets.First();
-                result[entity] = set;
+                result.Add(entitySet);
             }
 
             return result;
         }
 
 
-        public static List<IEdmEntitySet> GetEntitySetsForType(IEdmModel model, IEdmEntityType entityType)
+
+
+
+        public static List<IEdmEntitySet> УбратьЛишниеНаборы(List<IEdmEntitySet> всеНаборы, List<IEdmStructuredType> базовыеТипы, IEnumerable<NavigationPropertyCollections> типыКоллекции)
         {
             var result = new List<IEdmEntitySet>();
 
-            // Проходим по всем контейнерам в модели
-            foreach (var container in model.SchemaElements.OfType<IEdmEntityContainer>())
+            foreach (var set in всеНаборы)
             {
-                // Проходим по всем наборам внутри контейнера
-                foreach (var entitySet in container.EntitySets())
+                var entityType = set.EntityType();
+                var baseType = entityType;
+
+                var properties = entityType.Properties();
+                var keys = entityType.Key();
+
+                if (entityType.Name == "ICompanyBaseDto")
                 {
-                    if (entitySet.EntityType() == entityType)
-                    {
-                        result.Add(entitySet);
-                    }
+                    var f = entityType.Name;
                 }
-            }
-
-            return result;
-        }
-
-
-        public static Dictionary<IEdmEntityType, IEdmEntitySet> УбратьЛишниеТипы(Dictionary<IEdmEntityType, IEdmEntitySet> всеТипИТипСущности, IEnumerable<XElement> типыКоллекции)
-        {
-            Dictionary<IEdmEntityType, IEdmEntitySet> типИТипСущности = new Dictionary<IEdmEntityType, IEdmEntitySet>();
-
-            foreach (var item in всеТипИТипСущности)
-            {
-                var baseType = item.Key.BaseType;
-
-
-                var properties = item.Key.Properties();
-                var keys = item.Key.Key();
 
                 // Если одинаковое колличество или 1, то пропускаем
                 if (!properties.Any() || properties.Count() == 1 || properties.Count() == keys.Count())
                     continue;
 
-                if (baseType == null && !типыКоллекции.Any(n => n.Attribute("Type").Value.Contains(item.Key.FullName())))
-                    типИТипСущности.Add(item.Key, item.Value);
+                // Если есть в базовых тепах, не добавляем
+                if (базовыеТипы.Any(i => ((IEdmEntityType)i).Name == entityType.Name))
+                    continue;
+
+                if (!типыКоллекции.Any(n => n.Type.Contains(entityType.FullName())))
+                    result.Add(set);
 
                 for (int j = 1; baseType != null; j++)
                 {
@@ -747,46 +749,57 @@ namespace Админка_RX.Классы
 
                     var nameFull = type.FullTypeName();
 
-                    var f = item.Key.BaseType.FullTypeName();
-                    if (!типыКоллекции.Any(n => n.Attribute("Type").Value.Contains(nameFull)))
+                    if (!типыКоллекции.Any(n => n.Type.Contains(nameFull)))
                     {
-                        if (!типИТипСущности.ContainsKey(item.Key))
-                            типИТипСущности.Add(item.Key, item.Value);
+                        if (!result.Contains(set))
+                            result.Add(set);
                     }
-                    else if (типИТипСущности.ContainsKey(item.Key))
-                        типИТипСущности.Remove(item.Key);
+                    else if (result.Contains(set))
+                        result.Remove(set);
 
                     if (baseType == type)
-                        baseType = baseType.BaseType;
+                        baseType = (IEdmEntityType)baseType.BaseType;
                 }
             }
 
-            return типИТипСущности;
+            return result;
         }
 
-        public static List<string> УбратьЛишнихНаследников(Dictionary<IEdmEntityType, IEdmEntitySet> типИТипСущности, List<IEdmStructuredType> базовыеТипы, List<string> типы)
-        {
-            var лист = new List<string>();
-            foreach (var тип in типы)
-            {
-                var item = типИТипСущности.First(i => i.Value.Name == тип);
-                if (!базовыеТипы.Any(i => ((IEdmEntityType)i).Name == item.Key.Name) && !лист.Contains(тип))
-                    лист.Add(тип);
-            }
+        //public static List<string> УбратьЛишнихНаследников(List<IEdmEntitySet> наборы, List<IEdmStructuredType> базовыеТипы, List<string> типы)
+        //{
+        //    var лист = new List<string>();
+        //    foreach (var тип in типы)
+        //    {
+        //        var item = наборы.First(i => i.Name == тип);
+        //        if (!базовыеТипы.Any(i => ((IEdmEntityType)i).Name == item.EntityType().Name) && !лист.Contains(тип))
+        //            лист.Add(тип);
+        //    }
 
-            return лист;
-        }
+        //    return лист;
+        //}
 
+        //public static List<string> УбратьЛишнихНаследников(List<IEdmEntitySet> наборы, List<IEdmStructuredType> базовыеТипы)
+        //{
+        //    var лист = new List<string>();
+        //    foreach (var тип in типы)
+        //    {
+        //        var item = наборы.First(i => i.Name == тип);
+        //        if (!базовыеТипы.Any(i => ((IEdmEntityType)i).Name == item.EntityType().Name) && !лист.Contains(тип))
+        //            лист.Add(тип);
+        //    }
 
+        //    return лист;
+        //}
 
-        public static List<IEdmStructuredType> ПолучитьВсеБазовыеТипы(Dictionary<IEdmEntityType, IEdmEntitySet> типИТипСущности)
+        public static List<IEdmStructuredType> ПолучитьВсеБазовыеТипы(List<IEdmEntitySet> всеНаборы)
         {
             var bases = new List<IEdmStructuredType>();
 
             // Соберём все базовые типы
-            foreach (var item in типИТипСущности)
+            foreach (var set in всеНаборы)
             {
-                var baseType = item.Key.BaseType;
+                var entityType = set.EntityType();
+                var baseType = entityType.BaseType;
 
                 for (int j = 1; baseType != null; j++)
                 {
@@ -803,7 +816,7 @@ namespace Админка_RX.Классы
             return bases;
         }
 
-        public static IEnumerable<XElement> ПолучитьНавигационноеСвойствоКоллекцию()
+        public static IEnumerable<NavigationPropertyCollections> ПолучитьНавигационноеСвойствоКоллекцию()
         {
             using (Stream stream = MetadataRX.ПолучитьМетаданныеStream())
             {
@@ -818,11 +831,37 @@ namespace Админка_RX.Классы
                 //.Where(t => t.Attribute("Name")?.Value == name)
                 .Where(t => t.Attribute("Type").Value != null && t.Attribute("Type").Value.StartsWith("Collection("));
 
-                return navProps;
+                return navProps.Select(t => new NavigationPropertyCollections
+                {
+                    Name = t.Attribute("Name")?.Value,
+
+                    Parent = new Parent
+                    {
+                        Name = t.Parent.Attribute("Name")?.Value,
+                        BaseType = t.Parent.Attribute("BaseType")?.Value
+                    },
+
+                    // Удалим Collection(
+                    Type = t.Attribute("Type")?.Value != null ? t.Attribute("Type").Value.Substring(11).TrimEnd(')') : null
+
+                });
             }
 
         }
 
+        public class NavigationPropertyCollections
+        {
+            public string Name { get; set; }
+            public string Type { get; set; }
+            public Parent Parent { get; set; }
+        }
+
+        public class Parent
+        {
+            public string Name { get; set; }
+            public string BaseType { get; set; }
+
+        }
 
         /// <summary>
         /// Возвращает список имён скалярных свойств для всех сущностей (или конкретной, если указать nameFilter).
@@ -894,7 +933,7 @@ namespace Админка_RX.Классы
         {
             var results = new List<string>();
 
-            var ЭлементEdmМодели = ПолучитьЭлементEdmМодели(model, тип);
+            var ЭлементEdmМодели = ПолучитьНабор(model, тип);
             var ТипОбъекта = ЭлементEdmМодели.EntityType();
 
             // 2. Проходим по всем сущностям в модели

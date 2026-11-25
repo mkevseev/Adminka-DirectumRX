@@ -27,7 +27,7 @@ namespace Админка_RX
         public static ODataClient ODATAClient = MainForm.ODATAClient;
         public static IEdmModel EDMModel = MainForm.EDMModel;
         public List<string> ТипыСущностей = MainForm.ТипыСущностей;
-        public static IEnumerable<XElement> ТипыКоллекции = MainForm.ТипыКоллекции;
+        public static IEnumerable<NavigationPropertyCollections> ТипыКоллекции = MainForm.ТипыКоллекции;
         private IEdmEntityType ТипОбъекта = null;
         private IEdmEntitySet ЭлементEdmМодели = null;
         private bool newOpen = true;
@@ -56,7 +56,7 @@ namespace Админка_RX
 
                 IDictionary<string, object> всеРеквизиты = new Dictionary<string, object>();
 
-                ЭлементEdmМодели = ПолучитьЭлементEdmМодели(EDMModel, Тип);
+                ЭлементEdmМодели = ПолучитьНабор(EDMModel, Тип);
 
 
                 var структурныйТип = ПолучитьСтруктурированныйТип(ЭлементEdmМодели);

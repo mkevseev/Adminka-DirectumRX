@@ -155,12 +155,6 @@
     <Compile Include="DopChangeForm.Designer.cs">
       <DependentUpon>DopChangeForm.cs</DependentUpon>
     </Compile>
-    <Compile Include="FilterDialog.cs">
-      <SubType>Form</SubType>
-    </Compile>
-    <Compile Include="FilterDialog.Designer.cs">
-      <DependentUpon>FilterDialog.cs</DependentUpon>
-    </Compile>
     <Compile Include="MainForm.cs">
       <SubType>Form</SubType>
     </Compile>
@@ -205,9 +199,6 @@
     </EmbeddedResource>
     <EmbeddedResource Include="DopChangeForm.resx">
       <DependentUpon>DopChangeForm.cs</DependentUpon>
-    </EmbeddedResource>
-    <EmbeddedResource Include="FilterDialog.resx">
-      <DependentUpon>FilterDialog.cs</DependentUpon>
     </EmbeddedResource>
     <EmbeddedResource Include="MainForm.resx">
       <DependentUpon>MainForm.cs</DependentUpon>
