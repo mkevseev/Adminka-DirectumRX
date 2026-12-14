@@ -3,6 +3,7 @@ using Simple.OData.Client;
 using System;
 using System.Collections.Generic;
 using System.Data;
+using System.Drawing;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -41,7 +42,19 @@ namespace Админка_RX
 
         private void ChangePropertyForm_Load(object sender, EventArgs e)
         {
-            ЗаполнитьТаблицу();
+            if (Типы.Items.Count > 0)
+            {
+                if (string.IsNullOrEmpty(Типы.Text))
+                    Типы.SelectedIndex = 0;
+                var values = Типы.ComboBox.Items.Cast<object>().Select(i => i.ToString()).ToList();
+                var f = TextRenderer.MeasureText(values.OrderByDescending(r => r.Length).FirstOrDefault(), new Font("Segoe UI", 9)).Width;
+                Типы.DropDownWidth = f;          // фиксированная ширина элемента на панели
+                Типы.Width = f;
+                //Типы.AutoSize = false;     // отключаем автоподбор размера
+                //Типы.Spring = false;       // не растягиваем на всё свободное место
+            }
+
+            //ЗаполнитьТаблицу();
 
             //ContextMenuStrip contextMenu = new ContextMenuStrip();
             //contextMenu.Items.Add("Изменить значение");
@@ -87,7 +100,9 @@ namespace Админка_RX
                     Данные = записи.First();
                 }
 
-                foreach (var line in Данные)
+                var данные = Данные.ToList();
+
+                foreach (var line in данные)
                 {
                     var name = line.Key;
                     var value = line.Value;
@@ -256,7 +271,7 @@ namespace Админка_RX
 
             try
             {
-                
+
                 DirectumRX.ИзменитьПакетно(ODATAClient, /*EDMModel,*/ Тип, Ид, ИменаНавигРеквиз.ToArray(), Данные);
                 this.Close();
             }
@@ -364,6 +379,30 @@ namespace Админка_RX
 
         }
 
+        private void Типы_TextChanged(object sender, EventArgs e)
+        {
+            var rec = (ToolStripComboBox)sender;
+
+            if (string.IsNullOrEmpty(rec.Text))
+                return;
+
+            Таблица.DataSource = null;
+            Таблица.Rows.Clear();
+            Таблица.Columns.Clear();
+            Таблица.Refresh();
+            this.Refresh();
+
+            Тип = rec.Text;
+
+            ВсеРеквизиты = new List<IEdmProperty>();
+            НавигационныеРеквизиты = new List<IEdmNavigationProperty>();
+            ИменаНавигРеквиз = new List<string>();
+            //Данные = null;
+            ТипОбъекта = null;
+            ЭлементEdmМодели = null;
+
+            ЗаполнитьТаблицу();
+        }
 
 
         #region Проверка
@@ -655,6 +694,8 @@ namespace Админка_RX
         }
 
         #endregion
+
+
 
     }
 }

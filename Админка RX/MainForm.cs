@@ -479,14 +479,14 @@ namespace Админка_RX
 
 
             // Создадим диалог и получим нажатую кнопку
-            кнопка = Диалоги.Выбрать("Выбор", лист.AsEnumerable());
+            //кнопка = Диалоги.Выбрать("Выбор", лист.AsEnumerable());
 
-            if (!string.IsNullOrEmpty(кнопка))
+            if (лист.Any())
             {
                 using (ChangePropertyForm propertyForm = new ChangePropertyForm())
                 {
-                    propertyForm.ТипСущности.Text = кнопка;
-                    propertyForm.Тип = кнопка;
+                    propertyForm.Типы.Items.AddRange(лист.ToArray());
+                    //propertyForm.Типы.Text = лист.First();
                     propertyForm.ТипЗапускаФормы = ТипЗапускаФормы.ИзменениеРеквизитов;
                     propertyForm.ИДЗаписи.Text = ид;
                     propertyForm.Ид = ид;

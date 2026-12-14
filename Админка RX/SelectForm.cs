@@ -305,7 +305,7 @@ namespace Админка_RX
 
                     using (ChangePropertyForm propertyForm = new ChangePropertyForm())
                     {
-                        propertyForm.ТипСущности.Text = Тип;
+                        propertyForm.Типы.Items.Add(Тип);
                         propertyForm.Тип = Тип;
                         propertyForm.ИДЗаписи.Text = Таблица.Rows[rowInd].Cells[columIndx].Value.ToString();
                         propertyForm.Ид = Таблица.Rows[rowInd].Cells[columIndx].Value.ToString();
