@@ -116,7 +116,7 @@ namespace Админка_RX
                 if (isFiltr)
                     Данные = await DirectumRX.ПолучитьAsync(ODATAClient, Тип, фильтр, ИменаНавигРеквиз.ToArray());
                 else
-                    Данные = await DirectumRX.ПолучитьAsync(ODATAClient, Тип, ИменаНавигРеквиз.ToArray());
+                    Данные = await DirectumRX.ПолучитьAsync(ODATAClient, Тип, null, ИменаНавигРеквиз.ToArray());
 
 
                 if (Данные == null && !isFiltr)

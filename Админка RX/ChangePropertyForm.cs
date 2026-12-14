@@ -272,7 +272,7 @@ namespace Админка_RX
             try
             {
 
-                DirectumRX.ИзменитьПакетно(ODATAClient, /*EDMModel,*/ Тип, Ид, ИменаНавигРеквиз.ToArray(), Данные);
+                await DirectumRX.ИзменитьПакетно(ODATAClient, /*EDMModel,*/ Тип, Ид, Данные, ИменаНавигРеквиз.ToArray());
                 this.Close();
             }
             catch (Exception ex)
@@ -427,7 +427,8 @@ namespace Админка_RX
             // Перепроверим все реквизиты на сходство.
             // Изменяем только если не равны значения
             // Получим сущьность
-            var данные = await DirectumRX.ПолучитьAsync(oDataClient, Имя, ДопРеквизиты, ИД);
+            var фильтр = $"Id eq {int.Parse(ИД)}";
+            var данные = await DirectumRX.ПолучитьAsync(oDataClient, Имя, фильтр, ДопРеквизиты);
             var запись = данные.First();
             if (запись.Any())
             {

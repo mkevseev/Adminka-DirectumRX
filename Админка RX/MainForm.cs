@@ -131,7 +131,7 @@ namespace Админка_RX
                         return OK;
 
                     // ОДата для поискоа и изменений
-                    ODATAClient = DirectumRX.ODataClient();
+                    ODATAClient = DirectumRX.СоздатьКлиент();
                     // Найдём вообще все типы по которым можно работать
                     ВсеНаборы = MetadataRX.ПолучитьВсеНаборы(EDMModel);
                     // Найдём реквизиты коллекции, правятся они в основной сущности
@@ -506,7 +506,7 @@ namespace Админка_RX
             // Предоставим выбор пользователя
             if (string.IsNullOrEmpty(ид))
             {
-                var значения = await DirectumRX.ПолучитьAsync(ODATAClient, "IUsers", new string[] { });
+                var значения = await DirectumRX.ПолучитьAsync(ODATAClient, "IUsers");
                 foreach (var item in значения)
                     names.Add(string.Format("{0}(Id:{1})", item["Name"], item["Id"]));
 

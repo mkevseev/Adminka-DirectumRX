@@ -84,7 +84,7 @@ namespace Админка_RX
         {
 
 
-            var ответ = await DirectumRX.IsCurrentUserAdmin(DirectumRX.ODataClient());
+            var ответ = await DirectumRX.IsCurrentUserAdmin(DirectumRX.СоздатьКлиент());
 
             Параметры.Администратор = (bool)ответ.First().Value;
             Параметры.Save();
@@ -95,7 +95,7 @@ namespace Админка_RX
         {
 
 
-            var ответ = await DirectumRX.IsCurrentUserAdmin(DirectumRX.ODataClient(Ссылка2.Text, Логин2.Text, Пароль2.Text));
+            var ответ = await DirectumRX.IsCurrentUserAdmin(DirectumRX.СоздатьКлиент(Ссылка2.Text, Логин2.Text, Пароль2.Text));
 
             Параметры.Администратор2 = (bool)ответ.First().Value;
             Параметры.Save();

@@ -3,604 +3,335 @@ using Simple.OData.Client;
 using Simple.OData.Client.V4.Adapter.Extensions;
 using System;
 using System.Collections.Generic;
-using System.Data;
-using System.Diagnostics;
 using System.Linq;
-using System.Net.Http;
+using System.Net;
 using System.Text;
 using System.Threading.Tasks;
 using System.Windows.Forms;
-
 
 namespace Админка_RX.Классы
 {
     internal class DirectumRX
     {
-        private static Properties.Settings Параметры = Properties.Settings.Default;
-        private static string Url = Параметры.Ссылка;
-        // URL сервиса интеграции
-        private static string OdataUrl = Url + "/integration/odata/";
-        // Логин для Basic-аутентификации.
-        private static string Login = Параметры.Логин;
-        // Пароль для Basic-аутентификации.
-        private static string Password = Параметры.Пароль;
-        private static int MaxCount = Параметры.MaxCount;
+        private static readonly Properties.Settings Параметры = Properties.Settings.Default;
+        private static int MaxCount => Параметры.MaxCount;
 
-
-        #region ODataClient
+        #region Клиент
 
         /// <summary>
-        /// Подключение
+        /// Клиент с параметрами из настроек приложения.
         /// </summary>
-        /// <returns></returns>
-        public static ODataClient ODataClient()
+        public static ODataClient СоздатьКлиент()
         {
-            // Настройки Simple OData Client: добавление ко всем запросам URL сервиса и
-            // заголовка с данными аутентификации.
-            var odataClientSettings = new ODataClientSettings(new Uri(OdataUrl));
-            odataClientSettings.IgnoreUnmappedProperties = true;
-            odataClientSettings.BeforeRequest += message =>
+            return СоздатьКлиент(Параметры.Ссылка, Параметры.Логин, Параметры.Пароль);
+        }
+
+        /// <summary>
+        /// Клиент с произвольными параметрами подключения.
+        /// </summary>
+        public static ODataClient СоздатьКлиент(string url, string login, string password)
+        {
+            var odataUrl = url.TrimEnd('/') + "/integration/odata/";
+            var authenticationHeaderValue =
+                Convert.ToBase64String(Encoding.UTF8.GetBytes($"{login}:{password}"));
+
+            var settings = new ODataClientSettings(new Uri(odataUrl))
             {
-                var authenticationHeaderValue = Convert.ToBase64String(Encoding.UTF8.GetBytes($"{Login}:{Password}"));
-                message.Headers.Add("Authorization", "Basic " + authenticationHeaderValue);
+                IgnoreUnmappedProperties = true
             };
+            settings.BeforeRequest += message =>
+                message.Headers.Add("Authorization", "Basic " + authenticationHeaderValue);
 
-            // МОЖНО ВЫЛОВИТЬ ОШИБКУ
-            //odataClientSettings.TraceFilter = ODataTrace.ResponseContent; //ODataTrace.All;//ODataTrace.RequestContent | ODataTrace.ResponseContent; // только запросы и ответы
+            // Для отладки:
+            // settings.TraceFilter = ODataTrace.RequestContent | ODataTrace.ResponseContent;
+            // settings.OnTrace = (format, args) => MessageBox.Show($"[OData] {string.Format(format, args)}");
 
-            //odataClientSettings.OnTrace = (format, args) =>
-            //{
-            //    var message = string.Format(format, args);
-            //    // Можно добавить префикс или таймстемп
-            //    MessageBox.Show($"[OData] {message}");
-            //    //Console.WriteLine($"[OData] {message}");
-            //};
-
-            return new ODataClient(odataClientSettings);
-        }
-
-        public static ODataClient ODataClient(string url, string login, string password)
-        {
-            Url = url;
-            OdataUrl = Url + "/integration/odata/";
-            Login = login;
-            Password = password;
-            ODataClient();
-
-            return ODataClient();
-        }
-
-        /// <summary>
-        /// Подключение
-        /// </summary>
-        /// <returns></returns>
-        public static async void ODataClient2()
-        {
-
-            var requestUrl = Параметры.Ссылка;
-            var request = new HttpRequestMessage(HttpMethod.Get, requestUrl);
-            // Добавление заголовков для авторизации.
-            request.Headers.Add("username", ".");
-            request.Headers.Add("password", "!");
-            // Создание запроса.
-            var httpClient = new HttpClient();
-            try
-            {
-                var responce = await httpClient.SendAsync(request);
-                if (responce.IsSuccessStatusCode)
-                {
-                    MessageBox.Show("OK");
-                }
-                else
-                {
-                    MessageBox.Show($"Error: responce status code '{responce.StatusCode}'");
-                }
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show($"Error: responce status code '{ex.Message}'");
-            }
-
-
-
+            return new ODataClient(settings);
         }
 
         #endregion
 
-
-
         #region Получение
 
-        public static async Task<IEnumerable<IDictionary<string, object>>> ПолучитьAsync(ODataClient oDataClient, string Имя, string Фильтр)
+        /// <summary>
+        /// Строка разворота для доп. реквизитов, либо null, если разворачивать нечего.
+        /// </summary>
+        private static string ПостроитьРазворот(string[] допРеквизиты)
         {
-            return await ПолучитьAsync(oDataClient, Имя, Фильтр, new string[] { });
+            if (допРеквизиты == null || допРеквизиты.Length == 0)
+                return null;
+
+            return $"$expand=*,{string.Join("($expand=*),", допРеквизиты)}($expand=*)";
         }
 
-        public static async Task<IEnumerable<IDictionary<string, object>>> ПолучитьAsync(ODataClient oDataClient, string Имя)
+        /// <summary>
+        /// Загрузка записей с пагинацией по $skip/$top, не более MaxCount записей.
+        /// При ошибке возвращает null.
+        /// </summary>
+        public static async Task<IEnumerable<IDictionary<string, object>>> ПолучитьAsync(
+            ODataClient oDataClient, string имя, string фильтр = null, string[] допРеквизиты = null)
         {
-            return await ПолучитьAsync(oDataClient, Имя, null, new string[] { });
-        }
+            const int размерСтраницы = 100;
+            var результаты = new List<IDictionary<string, object>>();
 
-        public static async Task<IEnumerable<IDictionary<string, object>>> ПолучитьAsync(ODataClient oDataClient, string Имя, string[] ДопРеквизиты)
-        {
-            return await ПолучитьAsync(oDataClient, Имя, null, ДопРеквизиты);
-        }
-
-        public static async Task<IEnumerable<IDictionary<string, object>>> ПолучитьAsync(ODataClient oDataClient, string Имя, string[] ДопРеквизиты, string ИД)
-        {
-            return await ПолучитьAsync(oDataClient, Имя, $"Id eq {long.Parse(ИД)}", ДопРеквизиты);
-        }
-
-        public static async Task<IEnumerable<IDictionary<string, object>>> ПолучитьAsync(ODataClient oDataClient, string Имя, string Фильтр, string[] ДопРеквизиты)
-        {
             try
             {
-                List<IDictionary<string, object>> results = new List<IDictionary<string, object>>();
-                int skipCount = 0;
-                int pageSize = 100;
-                bool hasMore = true;
+                var разворот = ПостроитьРазворот(допРеквизиты);
 
-                while (hasMore)
+                for (int пропустить = 0; пропустить < MaxCount; пропустить += размерСтраницы)
                 {
-                    // $skip и $top — стандартный механизм пагинации в OData
-                    var query = oDataClient.For(Имя)
-                        .Filter(Фильтр)          // любой фильтр
-                                                 //.Expand(ДопРеквизиты)
-                        .Skip(skipCount)
-                        .Top(pageSize);
+                    var запрос = oDataClient.For(имя);
+                    if (!string.IsNullOrEmpty(фильтр))
+                        запрос = запрос.Filter(фильтр);
+                    if (разворот != null)
+                        запрос = запрос.QueryOptions(разворот);
 
-                    if (ДопРеквизиты.Any())
-                        query = query.QueryOptions($"$expand=*,{string.Join("($expand=*),", ДопРеквизиты)}($expand=*)");
+                    var страница = await запрос
+                        .Skip(пропустить)
+                        .Top(размерСтраницы)
+                        .FindEntriesAsync();
 
-
-                    var page = await query.FindEntriesAsync();
-
-                    if (page == null || page.Count() == 0)
-                    {
-                        hasMore = false;
+                    if (страница == null || !страница.Any())
                         break;
-                    }
 
-                    results.AddRange(page.ToList());
+                    результаты.AddRange(страница);
 
-                    skipCount += pageSize;
-
-                    if (skipCount >= MaxCount)
-                    {
-                        hasMore = false;
+                    if (страница.Count() < размерСтраницы)
                         break;
-                    }
-
-                    // Если страница меньше размера страницы — значит, это последняя страница
-                    hasMore = page.Count() == pageSize;
                 }
 
-                return results.AsEnumerable();
-
+                return результаты;
             }
             catch (WebRequestException ex)
             {
-                //    MessageBox.Show($"Статус: {ex.Code}");
-                //    MessageBox.Show($"URL: {ex.RequestUri}");
                 MessageBox.Show($"Код: {ex.Code}\nОтвет сервера: {ex.Response}");
-
-                if (ex.Code == System.Net.HttpStatusCode.NotFound)
-                {
-                    // своя обработка 404
-                }
-
                 return null;
             }
-
         }
 
-        public static async Task<IEnumerable<IDictionary<string, object>>> ПолучитьВсеИД(ODataClient oDataClient, string Имя)
+        /// <summary>
+        /// Загрузка одной записи по ИД.
+        /// </summary>
+        public static Task<IEnumerable<IDictionary<string, object>>> ПолучитьПоИДAsync(
+            ODataClient oDataClient, string имя, string ид, string[] допРеквизиты = null)
         {
-
-            string[] ids = { "Id" };
-            //Получить все сущности через basic API.
-            var associatedApplications = await oDataClient.For(Имя)
-                .Select(ids)
-                .FindEntriesAsync();
-
-            return associatedApplications;
-
+            return ПолучитьAsync(oDataClient, имя, $"Id eq {long.Parse(ид)}", допРеквизиты);
         }
 
-        public static async Task<IEnumerable<IDictionary<string, object>>> ПолучитьПоследнееИД(ODataClient oDataClient, string Имя)
+        /// <summary>
+        /// Только ИД всех записей сущности.
+        /// </summary>
+        public static async Task<IEnumerable<IDictionary<string, object>>> ПолучитьВсеИД(
+            ODataClient oDataClient, string имя)
+        {
+            return await oDataClient.For(имя)
+                .Select(new[] { "Id" })
+                .FindEntriesAsync();
+        }
+
+        /// <summary>
+        /// ИД последней созданной записи.
+        /// </summary>
+        public static async Task<IEnumerable<IDictionary<string, object>>> ПолучитьПоследнееИД(
+            ODataClient oDataClient, string имя)
         {
             try
             {
-                string[] ids = { "Id" };
-                //Получить все сущности через basic API.
-                var associatedApplications = await oDataClient.For(Имя)
-                    .Select(ids)
-                    .OrderByDescending(ids)
+                return await oDataClient.For(имя)
+                    .Select(new[] { "Id" })
+                    .OrderByDescending("Id")
                     .Top(1)
                     .FindEntriesAsync();
-
-                return associatedApplications;
             }
             catch (Exception ex)
             {
-                var f = ex.Message;
+                MessageBox.Show(ex.Message);
+                return null;
             }
-
-            return null;
         }
 
         #endregion
 
         #region Изменение
 
-        public static async Task<IDictionary<string, object>> Изменить(ODataClient oDataClient, string Имя, string ИД, IDictionary<string, object> Изменения)
+        /// <summary>
+        /// Обновление записи по ИД. Возвращает обновлённую запись либо null.
+        /// </summary>
+        public static async Task<IDictionary<string, object>> Изменить(
+            ODataClient oDataClient, string имя, string ид,
+            IDictionary<string, object> изменения, string[] допРеквизиты = null)
         {
-            try
-            {
-                if (string.IsNullOrEmpty(ИД))
-                    return null;
-
-
-                //Получить все сущности.
-                var associatedApplications = await oDataClient.For(Имя)
-                    .Key(long.Parse(ИД))
-                    .Set(Изменения)
-                    .UpdateEntryAsync();
-
-                return associatedApplications;
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show(ex.Message);
+            if (string.IsNullOrEmpty(ид))
                 return null;
-            }
-        }
-
-        public static async Task<IDictionary<string, object>> Изменить(ODataClient oDataClient, string Имя, string ИД, string[] ДопРеквизиты, IDictionary<string, object> Изменения)
-        {
-
 
             try
             {
-                if (string.IsNullOrEmpty(ИД))
-                    return null;
+                var запрос = oDataClient.For(имя).Key(long.Parse(ид));
 
-                var query = oDataClient.For(Имя).Key(long.Parse(ИД));
+                var разворот = ПостроитьРазворот(допРеквизиты);
+                if (разворот != null)
+                    запрос = запрос.QueryOptions(разворот);
 
-                query = query.QueryOptions($"$expand=*,{string.Join("($expand=*),", ДопРеквизиты)}($expand=*)");
-                //Получить все сущности.
-                var associatedApplications = await query
-                    .Set(Изменения)
-                    .UpdateEntryAsync();
-
-                return associatedApplications;
-            }
-            catch (Exception ex)
-            {
-                var f = ex.Message;
-                return null;
-            }
-        }
-
-        public static async void ИзменитьПакетно(ODataClient oDataClient, IEdmModel edmModel, string Имя, string ИД, string[] ДопРеквизиты, IDictionary<string, object> Изменения)
-        {
-            //if (!string.IsNullOrEmpty(ИД))
-            //    return;
-            // Создание пакетного запроса.
-            try
-            {
-                var фильтр = $"Id eq {long.Parse(ИД)}";
-
-                var odataBatchRequest = new ODataBatch(oDataClient);
-
-                var элементEdmМодели = MetadataRX.ПолучитьНабор(edmModel, Имя);
-
-                var структурныйТип = MetadataRX.ПолучитьСтруктурированныйТип(элементEdmМодели);
-                // Получим все имена и типы реквизитов типа сущности для дальнейшего сравнения 
-                var типОбъекта = элементEdmМодели.EntityType();
-                var nameType = типОбъекта.Name;
-
-                IDictionary<string, object> всеРеквизиты = new Dictionary<string, object>();
-                var реквизиты = MetadataRX.ПолучитьВсеРеквизитыТипа(структурныйТип, всеРеквизиты);
-
-
-                long idNewInd = 0;
-
-                foreach (var item in Изменения)
-                {
-
-                    var name = item.Key;
-
-
-                    var property = типОбъекта.FindProperty(name);
-
-                    var типРеквизита = MetadataRX.ПолучитьТипРеквизита(property);
-
-                    if (типРеквизита == MetadataRX.ТипРеквизита.Обычный)
-                    {
-                        IDictionary<string, object> val = new Dictionary<string, object>
-                        {
-                            { item.Key, item.Value }
-                        };
-
-                        odataBatchRequest += async ODataClient => await oDataClient.For(Имя).Key(long.Parse(ИД))
-                          .Set(val)
-                          .UpdateEntryAsync();
-
-                    }
-
-                    if (типРеквизита == MetadataRX.ТипРеквизита.Сущность)
-                    {
-
-                        IDictionary<string, object> val = new Dictionary<string, object>
-                        {
-                            { item.Key, item.Value }
-                        };
-
-                        odataBatchRequest += async ODataClient => await oDataClient.For(Имя).Key(long.Parse(ИД))
-                        .Expand(item.Key)
-                        .Set(val)
-                        .UpdateEntryAsync();//InsertEntryAsync();// UpdateEntryAsync();
-
-
-                    }
-
-                    if (типРеквизита == MetadataRX.ТипРеквизита.Коллекция)
-                    {
-                        var NavigProperties = типОбъекта.NavigationProperties().Where(s => s.Name == name);
-                        var типСущ = элементEdmМодели.FindNavigationTarget(NavigProperties.First()); // Тип данных
-
-                        var элементEdmМоделиКоллекции = MetadataRX.ПолучитьНабор(edmModel, типСущ.Name);
-
-                        var структурныйТипКоллекции = MetadataRX.ПолучитьСтруктурированныйТип(элементEdmМоделиКоллекции);
-                        // Получим все имена и типы реквизитов типа сущности для дальнейшего сравнения 
-                        var типОбъектаКоллекции = элементEdmМоделиКоллекции.EntityType();
-                        var nameTypeКоллекции = типОбъектаКоллекции.Name;
-
-                        IDictionary<string, object> всеРеквизитыКоллекции = new Dictionary<string, object>();
-                        var реквизитыКоллекции = MetadataRX.ПолучитьВсеРеквизитыТипа(структурныйТипКоллекции, всеРеквизитыКоллекции);
-
-
-                        var arrs = (IDictionary<string, object>[])item.Value;
-                        foreach (var arr in arrs)
-                        {
-                            long id = -1;
-
-                            foreach (var it in arr)
-                            {
-                                if (it.Key == "Id")
-                                {
-                                    if (it.Value.ToString() == "-1")
-                                    {
-                                        idNewInd--;
-                                        id = idNewInd;
-
-                                    }
-                                    else
-                                        id = long.Parse(it.Value.ToString());
-                                }
-                            }
-
-
-                            if (id < 0)
-                            {
-                                // Создание
-                                odataBatchRequest += async ODataClient => await oDataClient.For(Имя).Key(long.Parse(ИД))
-                                                                                   .NavigateTo(item.Key) //.Key(id)
-                                                                                   .Set(arr)
-                                                                                   .InsertEntryAsync();
-                            }
-                            else
-                            {
-                                // Изменение
-                                odataBatchRequest += async ODataClient => await oDataClient.For(Имя).Key(long.Parse(ИД))
-                                                                                   .NavigateTo(item.Key).Key(id)
-                                                                                   .Set(arr)
-                                                                                   .UpdateEntryAsync();
-                            }
-
-
-                        }
-
-                    }
-
-
-                }
-
-
-                await odataBatchRequest.ExecuteAsync();
-
+                return await запрос.Set(изменения).UpdateEntryAsync();
             }
             catch (WebRequestException ex)
             {
-            //    MessageBox.Show($"Статус: {ex.Code}");
-            //    MessageBox.Show($"URL: {ex.RequestUri}");
                 MessageBox.Show($"Код: {ex.Code}\nОтвет сервера: {ex.Response}");
+                return null;
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(ex.Message);
+                return null;
+            }
+        }
 
-                if (ex.Code == System.Net.HttpStatusCode.NotFound)
+        public static async Task ИзменитьПакетно(
+            ODataClient oDataClient, string имя, string ид,
+            IDictionary<string, object> изменения,
+            string[] допРеквизиты = null, IEdmModel edmModel = null)
+        {
+            if (string.IsNullOrEmpty(ид))
+                return;
+
+            try
+            {
+                long идЧисло = long.Parse(ид);
+                var пакет = new ODataBatch(oDataClient);
+
+                if (edmModel == null)
                 {
-                    // своя обработка 404
-                }               
+                    var запрос = oDataClient.For(имя).Filter($"Id eq {идЧисло}");
+
+                    if (допРеквизиты != null && допРеквизиты.Length > 0)
+                        запрос = запрос.QueryOptions(ПостроитьРазворот(допРеквизиты));
+
+                    запрос.Set(изменения);
+                    пакет += async c => await запрос.UpdateEntryAsync();
+                }
+                else
+                {
+                    var набор = MetadataRX.ПолучитьНабор(edmModel, имя);
+                    var типОбъекта = набор.EntityType();
+
+                    long новыйИд = 0;
+
+                    foreach (var изменение in изменения)
+                    {
+                        var свойство = типОбъекта.FindProperty(изменение.Key);
+                        if (свойство == null)
+                            continue;
+
+                        var типРеквизита = MetadataRX.ПолучитьТипРеквизита(свойство);
+
+                        if (типРеквизита != MetadataRX.ТипРеквизита.Коллекция)
+                        {
+                            var значение = new Dictionary<string, object>
+                    {
+                        { изменение.Key, изменение.Value }
+                    };
+
+                            if (типРеквизита == MetadataRX.ТипРеквизита.Сущность)
+                                пакет += async c => await oDataClient.For(имя).Key(идЧисло)
+                                    .Expand(изменение.Key)
+                                    .Set(значение)
+                                    .UpdateEntryAsync();
+                            else
+                                пакет += async c => await oDataClient.For(имя).Key(идЧисло)
+                                    .Set(значение)
+                                    .UpdateEntryAsync();
+
+                            continue;
+                        }
+
+                        // Коллекция: записи с Id = -1 создаются, остальные изменяются.
+                        if (!(изменение.Value is IDictionary<string, object>[] записи))
+                            continue;
+
+                        foreach (var запись in записи)
+                        {
+                            long ключЗаписи = -1;
+                            if (запись.TryGetValue("Id", out var идЗначение) && идЗначение != null)
+                                ключЗаписи = идЗначение.ToString() == "-1"
+                                    ? --новыйИд
+                                    : long.Parse(идЗначение.ToString());
+
+                            if (ключЗаписи < 0)
+                                пакет += async c => await oDataClient.For(имя).Key(идЧисло)
+                                    .NavigateTo(изменение.Key)
+                                    .Set(запись)
+                                    .InsertEntryAsync();
+                            else
+                                пакет += async c => await oDataClient.For(имя).Key(идЧисло)
+                                    .NavigateTo(изменение.Key).Key(ключЗаписи)
+                                    .Set(запись)
+                                    .UpdateEntryAsync();
+                        }
+                    }
+                }
+
+                await пакет.ExecuteAsync();
+            }
+            catch (WebRequestException ex)
+            {
+                MessageBox.Show($"Код: {ex.Code}\nОтвет сервера: {ex.Response}");
             }
             catch (Exception ex)
             {
                 MessageBox.Show(ex.Message);
             }
-
-
-        }
-
-
-        public struct ДляИзменения
-        {
-            public string name;
-            public int age;
-
-            public void Print()
-            {
-                Console.WriteLine($"Имя: {name}  Возраст: {age}");
-
-            }
-        }
-
-
-        public static async void ИзменитьПакетно(ODataClient oDataClient, string Имя, string ИД, string[] ДопРеквизиты, IDictionary<string, object> Изменения)
-        {
-            if (!string.IsNullOrEmpty(ИД))
-            {
-                // Создание пакетного запроса.
-                var odataBatchRequest = new ODataBatch(oDataClient);
-                try
-                {
-                    var фильтр = $"Id eq {long.Parse(ИД)}";
-                    var query = oDataClient.For(Имя).Filter(фильтр);
-
-                    //query = query.QueryOptions(string.Join(",", реквизиты));
-                    query = query.QueryOptions($"$expand=*,{string.Join("($expand=*),", ДопРеквизиты)}($expand=*)");
-
-                    query.Set(Изменения);
-                    odataBatchRequest += async oDataClient2 => await query.UpdateEntryAsync();
-
-                    await odataBatchRequest.ExecuteAsync();
-                }
-                catch (WebRequestException ex)
-                {
-                    MessageBox.Show($"Код: {ex.Code}\nОтвет сервера: {ex.Response}");
-
-                    if (ex.Code == System.Net.HttpStatusCode.NotFound)
-                    {
-                        // своя обработка 404
-                    }
-                }
-                catch (Exception ex)
-                {
-                    MessageBox.Show(ex.Message);
-                }
-
-            }
-
         }
 
         #endregion
 
         #region Создание
 
-        public static void Создание(ODataClient oDataClient, string Имя, IDictionary<string, object> Реквизиты)
+        /// <summary>
+        /// Создание записи: пустая запись с временным ИД -1, затем заполнение реквизитов.
+        /// </summary>
+        public static async Task Создать(
+            ODataClient oDataClient, string имя, IDictionary<string, object> реквизиты)
         {
+            var пакет = new ODataBatch(oDataClient);
 
-            СозданиеЗаписи(oDataClient, Имя, Реквизиты);
+            пакет += async c => await c.For(имя)
+                .Set(new { Id = -1 })
+                .InsertEntryAsync();
 
-            //var s = await Получить(oDataClient, "IDepartments"); // "IFinArchiveMovingTMCTasks"
-            //string sss = "";
-            //MessageBox.Show(sss);
-            //foreach (var ss in s)
-            //{
-            //    sss += "\n";
-            //    foreach (var property in ss)
-            //        //В консоль выведутся имена и значения свойств для каждой сущности.
-            //        sss += $"{property.Key}: {property.Value}" + "\n";
-            //    MessageBox.Show(sss);
-            //}
+            пакет += async c => await c.For(имя).Key(-1)
+                .Set(реквизиты)
+                .UpdateEntryAsync();
 
-
-
-        }
-
-
-        static async void СозданиеЗаписи(ODataClient oDataClient, string Имя, IDictionary<string, object> Реквизиты)
-        {
-
-            // Создание пакетного запроса.
-            var odataBatchRequest = new ODataBatch(oDataClient);
-            // Создание переменной postRequestsResult для сохранения ответов сервиса интеграции.
-            object postRequestsResult;
-
-
-            // Создание документа типа SimpleDocument. В подзапросе ему присваивается
-            // идентификатор -1. Идентификатор используется для обращения к сущности
-            // только внутри текущего запроса.
-            odataBatchRequest += async odataClient2 => postRequestsResult = await oDataClient.For(Имя)
-              .Set(new { Id = -1 })
-              .InsertEntryAsync();
-
-            odataBatchRequest += async odataClient2 => await oDataClient.For(Имя).Key(-1)
-            .Set(Реквизиты)
-            .UpdateEntryAsync();
-
-            //// Поиск подходящего приложения-обработчика для документа. Для упрощения
-            //// считаем, что в ответе сервиса интеграции будет список с одним
-            //// соответствием.
-            //var associatedApplication = await odataClient.For("IAssociatedApplications")
-            //  .Filter("Extension eq 'doc'")
-            //  .FindEntriesAsync();
-            //var associatedApplicationId = associatedApplication.First()["Id"];
-            //// Создание версии документа для сущности с идентификатором -1, созданной в
-            //// предыдущем подзапросе. В подзапросе создается запись свойства-коллекции
-            //// с идентификатором -2, который используется для обращения к сущности
-            //// только внутри текущего запроса.
-            //odataBatchRequest += async odataClient => await odataClient.For("ISimpleDocuments").Key(-1)
-            //  .NavigateTo("Versions")
-            //  .Set(new { Id = -2, Number = 1, AssociatedApplication = new { Id = associatedApplicationId } })
-            //  .InsertEntryAsync();
-            //// Добавление строки, закодированной в Base64, в свойство Body версии
-            //// документа. Для примера взята строка "111111". В подзапросе строка
-            //// добавляется в запись свойства-коллекции с идентификатором -2, созданную
-            //// в предыдущем подзапросе.
-            //odataBatchRequest += async odataClient => await odataClient.For("ISimpleDocuments").Key(-1)
-            //  .NavigateTo("Versions").Key(-2)
-            //  .NavigateTo("Body")
-            //  .Set(new { Value = "MTExMTEx" })
-            //  .InsertEntryAsync();
-            // Выполнение пакетного запроса.
-            try
-            {
-                await odataBatchRequest.ExecuteAsync();
-            }
-            catch (Exception ex)
-            {
-                //MessageBox.Show(ex.Message);
-            }
+            await пакет.ExecuteAsync();
         }
 
         #endregion
-
 
         #region Функции
 
-        public async static Task<IDictionary<string, object>> IsCurrentUserAdmin(ODataClient oDataClient)
+        public static async Task<IDictionary<string, object>> IsCurrentUserAdmin(ODataClient oDataClient)
         {
-            IDictionary<string, object> getRequestToFunction = new Dictionary<string, object>();
+            IDictionary<string, object> ответ = new Dictionary<string, object> { ["result"] = false };
 
             if (oDataClient == null)
-            {
-                getRequestToFunction.Add("result", false);
-                return getRequestToFunction;
-            }
-
+                return ответ;
 
             try
             {
-                // Создание запроса.
-                getRequestToFunction = await oDataClient.For("Company")
-                  .Function("IsCurrentUserAdmin")
-                  .ExecuteAsSingleAsync();
-
+                ответ = await oDataClient.For("Company")
+                    .Function("IsCurrentUserAdmin")
+                    .ExecuteAsSingleAsync();
             }
             catch (Exception ex)
             {
-                var d = ex.Message;
-                getRequestToFunction.Add("result", false);
+                MessageBox.Show(ex.Message);
+                ответ["result"] = false;
             }
 
-
-            return getRequestToFunction;
+            return ответ;
         }
 
         #endregion
-
-
-
-
 
         #region АРХИВ возможностей
 
@@ -621,6 +352,5 @@ namespace Админка_RX.Классы
         //}
 
         #endregion
-
     }
 }
