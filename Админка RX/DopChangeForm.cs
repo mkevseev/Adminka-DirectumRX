@@ -112,7 +112,7 @@ namespace Админка_RX
 
 
                 // Получим реквизит и его данные
-                Данные = ChangePropertyForm.Данные.Where(z => z.Key == ИмяРеквизита).ToDictionary(k => k.Key, i => i.Value);
+                Данные = Данные.Where(z => z.Key == ИмяРеквизита).ToDictionary(k => k.Key, i => i.Value);
 
                 var данные = Данные.First();
 
@@ -322,8 +322,8 @@ namespace Админка_RX
 
             // Заменим данные на новые
             KeyValuePair<string, object> keyValuePair = new KeyValuePair<string, object>(данные.Key, (object)newValue.ToArray());
-            ChangePropertyForm.Данные.Remove(данные.Key);
-            ChangePropertyForm.Данные.Add(keyValuePair);
+            Данные.Remove(данные.Key);
+            Данные.Add(keyValuePair);
 
             this.Close();
 

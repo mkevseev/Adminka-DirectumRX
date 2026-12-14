@@ -21,14 +21,13 @@ namespace Админка_RX
         public string Тип = string.Empty;
         public static ODataClient ODATAClient = MainForm.ODATAClient;
         public static IEdmModel EDMModel = MainForm.EDMModel;
-        public static List<IEdmProperty> ВсеРеквизиты = new List<IEdmProperty>();
-        public static List<IEdmNavigationProperty> НавигационныеРеквизиты = new List<IEdmNavigationProperty>();
+        public List<IEdmProperty> ВсеРеквизиты = new List<IEdmProperty>();
+        public List<IEdmNavigationProperty> НавигационныеРеквизиты = new List<IEdmNavigationProperty>();
         public List<string> ИменаНавигРеквиз = new List<string>();
-        public static IDictionary<string, object> Данные = new Dictionary<string, object>();
+        public IDictionary<string, object> Данные = new Dictionary<string, object>();
         public ТипЗапускаФормы ТипЗапускаФормы;
         private IEdmEntityType ТипОбъекта = null;
         private IEdmEntitySet ЭлементEdmМодели = null;
-
 
         public List<string> ТипыСущностей = MainForm.ТипыСущностей;
 
@@ -37,7 +36,6 @@ namespace Админка_RX
         public ChangePropertyForm()
         {
             InitializeComponent();
-
         }
 
         private void ChangePropertyForm_Load(object sender, EventArgs e)
@@ -48,35 +46,18 @@ namespace Админка_RX
                     Типы.SelectedIndex = 0;
                 var values = Типы.ComboBox.Items.Cast<object>().Select(i => i.ToString()).ToList();
                 var f = TextRenderer.MeasureText(values.OrderByDescending(r => r.Length).FirstOrDefault(), new Font("Segoe UI", 9)).Width;
-                Типы.DropDownWidth = f;          // фиксированная ширина элемента на панели
+                Типы.DropDownWidth = f;   // фиксированная ширина элемента на панели
                 Типы.Width = f;
-                //Типы.AutoSize = false;     // отключаем автоподбор размера
-                //Типы.Spring = false;       // не растягиваем на всё свободное место
             }
-
-            //ЗаполнитьТаблицу();
-
-            //ContextMenuStrip contextMenu = new ContextMenuStrip();
-            //contextMenu.Items.Add("Изменить значение");
-            ////contextMenu.Items.Add("Вставить");
-            //// Привязка события для выбора варианта из контекстного меню  
-            //contextMenu.ItemClicked += new ToolStripItemClickedEventHandler(ContextMenu_ItemClicked);
-
-            //Таблица.Columns[4].ContextMenuStrip = contextMenu;
-
         }
 
         public async void ЗаполнитьТаблицу()
         {
             try
             {
-                ContextMenuStrip contextMenu = new ContextMenuStrip();
+                var contextMenu = new ContextMenuStrip();
                 contextMenu.Items.Add("Изменить значение ячейки");
-                //contextMenu.Items.Add("Вставить");
-                // Привязка события для выбора варианта из контекстного меню  
-                contextMenu.ItemClicked += new ToolStripItemClickedEventHandler(ContextMenu_ItemClicked);
-
-
+                contextMenu.ItemClicked += ContextMenu_ItemClicked;
 
                 ЭлементEdmМодели = ПолучитьНабор(EDMModel, Тип);
                 ТипОбъекта = ЭлементEdmМодели.EntityType();
@@ -84,30 +65,26 @@ namespace Админка_RX
                 НавигационныеРеквизиты = ТипОбъекта.NavigationProperties().ToList();
                 ИменаНавигРеквиз = НавигационныеРеквизиты.Select(i => i.Name).ToList();
 
-                var фильтр = $"Id eq {int.Parse(Ид)}";
+                var фильтр = $"Id eq {long.Parse(Ид)}";
 
                 // Создадим колонки
                 СоздатьКолонки();
 
-                if (ИменаНавигРеквиз.Any())
-                {
-                    var записи = await DirectumRX.ПолучитьAsync(ODATAClient, Тип, фильтр, ИменаНавигРеквиз.ToArray());
-                    Данные = записи.First();
-                }
-                else
-                {
-                    var записи = await DirectumRX.ПолучитьAsync(ODATAClient, Тип, фильтр);
-                    Данные = записи.First();
-                }
+                // ПолучитьAsync сам не добавляет $expand, если массив пуст
+                var записи = await DirectumRX.ПолучитьAsync(ODATAClient, Тип, фильтр, ИменаНавигРеквиз.ToArray());
+                if (записи == null || !записи.Any())
+                    return;
 
-                var данные = Данные.ToList();
+                Данные = записи.First();
 
-                foreach (var line in данные)
+                foreach (var line in Данные.ToList())
                 {
                     var name = line.Key;
                     var value = line.Value;
 
-                    var property = ВсеРеквизиты.Where(r => r.Name == name).First();
+                    var property = ВсеРеквизиты.FirstOrDefault(r => r.Name == name);
+                    if (property == null)
+                        continue;
 
                     var типРеквизита = ПолучитьТипРеквизита(property);
 
@@ -117,27 +94,23 @@ namespace Админка_RX
                             continue;
 
                         var имяТипа = ПолучитьИмяТипаРеквизита(property);
-
                         Функции.ДобавитьСтроку(Таблица, имяТипа, имяТипа, name, value, Тип);
-
                     }
 
                     if (типРеквизита == ТипРеквизита.Сущность || типРеквизита == ТипРеквизита.Коллекция)
                     {
                         var navProperty = (IEdmNavigationProperty)property;
                         var имяТипа = navProperty.ToEntityType().Name;
-                        var типСущ = ЭлементEdmМодели.FindNavigationTarget(navProperty); // Тип данных
-                        var значение = типРеквизита == ТипРеквизита.Сущность ? ((IDictionary<string, object>)value)?["Id"] : "[Просмотр при изменении значений]"; // Значение
+                        var типСущ = ЭлементEdmМодели.FindNavigationTarget(navProperty);
+                        var значение = типРеквизита == ТипРеквизита.Сущность
+                            ? ((IDictionary<string, object>)value)?["Id"]
+                            : "[Просмотр при изменении значений]";
 
                         Функции.ДобавитьСтроку(Таблица, имяТипа, типСущ.Name, name, значение, Тип);
-
                     }
-
                 }
 
                 Таблица.Columns[4].ContextMenuStrip = contextMenu;
-
-
             }
             catch (Exception ex)
             {
@@ -147,8 +120,6 @@ namespace Админка_RX
             newOpen = false;
         }
 
-
-
         private void ИзменитьЗначение()
         {
             var f = Таблица.SelectedCells;
@@ -157,50 +128,34 @@ namespace Админка_RX
             foreach (DataGridViewCell cell in f)
             {
                 int rowInd = cell.RowIndex;
-                // Что бы не повторялась строка, а то если выделили много повторяет
+                // Чтобы не повторялась строка, а то если выделили много — повторяет
                 if (rowsInd.Contains(rowInd))
                     continue;
 
                 rowsInd.Add(rowInd);
-
                 ИзменитьЗначениеРеквизита(rowInd);
             }
-
-        }
-
-        public async void ИзменитьЗначениеРеквизитаAsync(int rowInd)
-        {
-
-            await Task.Run(() => ИзменитьЗначениеРеквизита(rowInd));
         }
 
         public void ИзменитьЗначениеРеквизита(int rowInd)
         {
             try
             {
-
-                // Получим значение выделенной строки
-                var типРекв = Таблица.Rows[rowInd].Cells[0].Value; // Тип реквизита
-                var типСущ = Таблица.Rows[rowInd].Cells[1].Value; // Тип
+                var типСущ = Таблица.Rows[rowInd].Cells[1].Value;  // Тип
                 var имяРекв = Таблица.Rows[rowInd].Cells[2].Value; // Имя реквизита
-                var значение = Таблица.Rows[rowInd].Cells[4].Value; // Значение                
-
-
+                var значение = Таблица.Rows[rowInd].Cells[4].Value;
 
                 var property = ТипОбъекта.FindProperty(имяРекв.ToString());
-
                 var типРеквизита = ПолучитьТипРеквизита(property);
 
                 if (типРеквизита == ТипРеквизита.Обычный)
                 {
                     ТипВвода типВвода = ТипВвода.Все;
-
                     // Сменим тип ввода
                     ОпределитьТипВвода(типСущ.ToString(), ref типВвода);
 
                     Диалоги.Выбрать("Выбор", типВвода, значение, Таблица.Rows[rowInd].Cells[4]);
-
-
+                    return;
                 }
 
                 if (типРеквизита == ТипРеквизита.Сущность)
@@ -215,13 +170,11 @@ namespace Админка_RX
                         selForm.ShowDialog();
                     }
 
-
                     return;
                 }
 
                 if (типРеквизита == ТипРеквизита.Коллекция)
                 {
-
                     using (DopChangeForm changeForm = new DopChangeForm())
                     {
                         changeForm.ТипСущности.Text = типСущ.ToString();
@@ -234,44 +187,30 @@ namespace Админка_RX
 
                         changeForm.ShowDialog();
                     }
-
-                    return;
                 }
-
-
             }
             catch (Exception ex)
             {
                 MessageBox.Show(ex.Message);
             }
-
-
         }
-
-
-
-
-
 
         private void СоздатьКолонки()
         {
-
             СоздатьКолонку(Таблица, new DataGridViewTextBoxColumn(), "ТипРеквизита", "Тип реквизита", DataGridViewAutoSizeColumnMode.AllCells, false, false);
             СоздатьКолонку(Таблица, new DataGridViewTextBoxColumn(), "Тип", "Тип", DataGridViewAutoSizeColumnMode.AllCells, true, false);
             СоздатьКолонку(Таблица, new DataGridViewTextBoxColumn(), "ИмяРекв", "Имя реквизита", DataGridViewAutoSizeColumnMode.AllCells, true, false);
             СоздатьКолонку(Таблица, new DataGridViewTextBoxColumn(), "РусИмяРекв", "Русское имя реквизита", DataGridViewAutoSizeColumnMode.AllCells, true, false);
             СоздатьКолонку(Таблица, new DataGridViewTextBoxColumn(), "Значение", "Значение", DataGridViewAutoSizeColumnMode.Fill, true, false);
-
         }
-
 
         private async void Изменить_Click(object sender, EventArgs e)
         {
-            var изменения = await Проверить(ODATAClient, EDMModel, ТипыСущностей, Тип, Ид, ИменаНавигРеквиз.ToArray(), Данные);
+            // Результат Проверить сейчас не передаётся — обновляется весь Данные, как и раньше.
+            await Проверить(ODATAClient, EDMModel, ТипыСущностей, Тип, Ид, ИменаНавигРеквиз.ToArray(), Данные);
 
             try
             {
-
                 await DirectumRX.ИзменитьПакетно(ODATAClient, /*EDMModel,*/ Тип, Ид, Данные, ИменаНавигРеквиз.ToArray());
                 this.Close();
             }
@@ -279,17 +218,12 @@ namespace Админка_RX
             {
                 MessageBox.Show(ex.Message);
             }
-
         }
-
 
         private void ContextMenu_ItemClicked(object sender, ToolStripItemClickedEventArgs e)
         {
-            // Реализация действий при выборе пункта меню, например, копирование или вставка текста  
             ИзменитьЗначение();
         }
-
-
 
         private void Таблица_MouseDown(object sender, MouseEventArgs e)
         {
@@ -297,86 +231,60 @@ namespace Админка_RX
             if (e.Button == MouseButtons.Right)
             {
                 var f = Таблица.HitTest(e.X, e.Y);
-
                 Таблица.CurrentCell = Таблица[f.ColumnIndex, f.RowIndex];
             }
-
         }
 
         private async void Таблица_CellValueChanged(object sender, DataGridViewCellEventArgs e)
         {
-            var columInd = e.ColumnIndex;
-            var rowInd = e.RowIndex;
+            // Только если изменяется колонка со значением
+            if (e.ColumnIndex != 4 || newOpen)
+                return;
 
-            // Всегда только если изменяется колонка со значением
-            if (columInd == 4 && !newOpen)
+            try
             {
-                try
+                var типСущ = Таблица.Rows[e.RowIndex].Cells[1].Value;
+                var имяРекв = Таблица.Rows[e.RowIndex].Cells[2].Value;
+                var значение = Таблица.Rows[e.RowIndex].Cells[4].Value;
+                var name = имяРекв.ToString();
+
+                var property = ТипОбъекта.FindProperty(name);
+                var типРеквизита = ПолучитьТипРеквизита(property);
+
+                if (типРеквизита == ТипРеквизита.Обычный)
                 {
+                    ЗаменитьДанные(name, значение);
+                    return;
+                }
 
-
-                    // Получим значение изменённой строки
-                    var типРекв = Таблица.Rows[rowInd].Cells[0].Value; // Тип реквизита
-                    var типСущ = Таблица.Rows[rowInd].Cells[1].Value; // Тип
-                    var имяРекв = Таблица.Rows[rowInd].Cells[2].Value; // Имя реквизита
-                    var значение = Таблица.Rows[rowInd].Cells[4].Value; // Значение                
-                    var name = имяРекв.ToString();
-
-
-                    var property = ТипОбъекта.FindProperty(name);
-
-                    var типРеквизита = ПолучитьТипРеквизита(property);
-
-                    if (типРеквизита == ТипРеквизита.Обычный)
+                if (типРеквизита == ТипРеквизита.Сущность)
+                {
+                    if (значение == null)
                     {
-                        // Заменим данные на новые
-                        KeyValuePair<string, object> keyValuePair = new KeyValuePair<string, object>(name, значение);
-                        Данные.Remove(name);
-                        Данные.Add(keyValuePair);
+                        ЗаменитьДанные(name, null);
                         return;
                     }
 
-                    if (типРеквизита == ТипРеквизита.Сущность)
+                    var фильтр = $"Id eq {long.Parse(значение.ToString())}";
+
+                    var значениеРХ = await DirectumRX.ПолучитьAsync(ODATAClient, типСущ.ToString(), фильтр);
+                    if (значениеРХ != null && значениеРХ.Any())
                     {
-
-                        // Найдём сущьность
-                        if (значение == null)
-                        {
-                            // Заменим данные на новые
-                            KeyValuePair<string, object> keyValuePair = new KeyValuePair<string, object>(name, значение);
-                            Данные.Remove(name);
-                            Данные.Add(keyValuePair);
-                            return;
-                        }
-
-
-                        var фильтр = $"Id eq {int.Parse(значение.ToString())}";
-
-                        var значениеРХ = await DirectumRX.ПолучитьAsync(ODATAClient, типСущ.ToString(), фильтр);
-                        if (значениеРХ != null)
-                        {
-                            var сущность = значениеРХ.First();
-
-                            // Заменим данные на новые
-                            KeyValuePair<string, object> keyValuePair = new KeyValuePair<string, object>(name, сущность);
-                            Данные.Remove(name);
-                            Данные.Add(keyValuePair);
-                            return;
-                        }
-
-
+                        ЗаменитьДанные(name, значениеРХ.First());
+                        return;
                     }
-
                 }
-                catch (Exception ex)
-                {
-                    MessageBox.Show(ex.Message);
-                }
-
-
             }
+            catch (Exception ex)
+            {
+                MessageBox.Show(ex.Message);
+            }
+        }
 
-
+        /// <summary>Замена значения в Данные: индексатор и добавляет, и перезаписывает.</summary>
+        private void ЗаменитьДанные(string name, object значение)
+        {
+            Данные[name] = значение;
         }
 
         private void Типы_TextChanged(object sender, EventArgs e)
@@ -397,13 +305,11 @@ namespace Админка_RX
             ВсеРеквизиты = new List<IEdmProperty>();
             НавигационныеРеквизиты = new List<IEdmNavigationProperty>();
             ИменаНавигРеквиз = new List<string>();
-            //Данные = null;
             ТипОбъекта = null;
             ЭлементEdmМодели = null;
 
             ЗаполнитьТаблицу();
         }
-
 
         #region Проверка
 
@@ -412,291 +318,159 @@ namespace Админка_RX
             if (string.IsNullOrEmpty(ИД))
                 return null;
 
-            IDictionary<string, object> изменения = new Dictionary<string, object>();
+            var изменения = new Dictionary<string, object>();
 
-            //var элементEdmМодели = MetadataRX.ПолучитьЭлементEdmМодели(edmModel, Имя);
-
-            //var структурныйТип = MetadataRX.ПолучитьСтруктурированныйТип(элементEdmМодели);
-            //// Получим все имена и типы реквизитов типа сущности для дальнейшего сравнения 
-            //var типОбъекта = элементEdmМодели.EntityType();
-            //var nameType = типОбъекта.Name;
-
-            //IDictionary<string, object> всеРеквизиты = new Dictionary<string, object>();
-            //var реквизиты = MetadataRX.ПолучитьВсеРеквизитыТипа(структурныйТип, всеРеквизиты);
-
-            // Перепроверим все реквизиты на сходство.
-            // Изменяем только если не равны значения
-            // Получим сущьность
-            var фильтр = $"Id eq {int.Parse(ИД)}";
+            // Перепроверим все реквизиты на сходство. Изменяем только если значения не равны.
+            var фильтр = $"Id eq {long.Parse(ИД)}";
             var данные = await DirectumRX.ПолучитьAsync(oDataClient, Имя, фильтр, ДопРеквизиты);
+            if (данные == null || !данные.Any())
+                return изменения;
+
             var запись = данные.First();
-            if (запись.Any())
+
+            foreach (var item in Изменения)
             {
+                var property = ТипОбъекта.FindProperty(item.Key);
+                if (property == null)
+                    continue;
 
-                foreach (var item in Изменения)
+                var типРеквизита = ПолучитьТипРеквизита(property);
+                var староеЗначение = запись.ContainsKey(item.Key) ? запись[item.Key] : null;
+
+                if (типРеквизита == ТипРеквизита.Коллекция)
                 {
-                    try
-                    {
+                    var изменённаяКоллекция = СравнитьКоллекцию(edmModel, item.Key, item.Value, староеЗначение);
+                    if (изменённаяКоллекция != null)
+                        изменения[item.Key] = изменённаяКоллекция;
 
-                        var name = item.Key;
-
-
-
-                        var property = ТипОбъекта.FindProperty(name);
-                        var старыеДанныеРеквизита = запись.Where(r => r.Key == name).First();
-
-                        var типРеквизита = MetadataRX.ПолучитьТипРеквизита(property);
-
-                        if (типРеквизита == MetadataRX.ТипРеквизита.Обычный)
-                        {
-                            var val = item.Value;
-                            var oldVal = старыеДанныеРеквизита.Value;
-
-                            // Всегда был ноль, значит равны, по другому не хочет 
-                            if (oldVal == null && val == null)
-                                continue;
-                            // Старое значение null, а новое нет, тогда запишем на изменение
-                            if (oldVal == null && val != null)
-                            {
-                                // Запишем на изменение
-                                изменения.Add(item.Key, val);
-
-                            }
-                            // Старое значение null, а новое нет, тогда запишем на изменение
-                            else if (oldVal != null && val == null)
-                            {
-                                // Запишем на изменение
-                                изменения.Add(item.Key, val);
-
-                            }
-                            else if (oldVal.ToString() != val.ToString())
-                            {
-                                // Есди оба были не пустые, то запишем при расхождению
-                                // Запишем на изменение
-                                изменения.Add(item.Key, val);
-
-                            }
-
-                        }
-
-                        if (типРеквизита == MetadataRX.ТипРеквизита.Сущность)
-                        {
-
-                            var val = item.Value;
-                            var oldVal = старыеДанныеРеквизита.Value;
-
-                            // Всегда был ноль, значит равны, по другому не хочет 
-                            if (oldVal == null && val == null)
-                                continue;
-                            // Старое значение null, а новое нет, тогда запишем на изменение
-                            if (oldVal == null && val != null)
-                            {
-                                // Запишем на изменение
-                                изменения.Add(item.Key, val);
-
-                            }
-                            // Старое значение null, а новое нет, тогда запишем на изменение
-                            else if (oldVal != null && val == null)
-                            {
-                                // Запишем на изменение
-                                изменения.Add(item.Key, val);
-
-                            }
-                            else
-                            {
-                                // Есди оба были не пустые, то запишем при расхождению
-                                var id = ((IDictionary<string, object>)val)["Id"];
-                                var idOld = ((IDictionary<string, object>)oldVal)["Id"];
-                                if (!idOld.Equals(id))
-                                {
-                                    // Запишем на изменение
-                                    изменения.Add(item.Key, val);
-                                }
-                            }
-
-                        }
-
-                        if (типРеквизита == MetadataRX.ТипРеквизита.Коллекция)
-                        {
-                            var типСущ = ЭлементEdmМодели.FindNavigationTarget(property as IEdmNavigationProperty); // Тип данных
-
-                            var элементEdmМоделиКоллекции = MetadataRX.ПолучитьНабор(edmModel, типСущ.Name);
-
-                            var структурныйТипКоллекции = MetadataRX.ПолучитьСтруктурированныйТип(элементEdmМоделиКоллекции);
-                            // Получим все имена и типы реквизитов типа сущности для дальнейшего сравнения 
-                            var типОбъектаКоллекции = элементEdmМоделиКоллекции.EntityType();
-                            var nameTypeКоллекции = типОбъектаКоллекции.Name;
-
-                            IDictionary<string, object> всеРеквизитыКоллекции = new Dictionary<string, object>();
-                            var реквизитыКоллекции = MetadataRX.ПолучитьВсеРеквизитыТипа(структурныйТипКоллекции, всеРеквизитыКоллекции);
-
-
-                            var arrs = (IDictionary<string, object>[])item.Value;
-                            var arrsOld = (IDictionary<string, object>[])старыеДанныеРеквизита.Value;
-                            if (arrs != null)
-                            {
-                                var newArrs = new List<IDictionary<string, object>>();
-                                foreach (var arr in arrs)
-                                {
-                                    long idstr = 0;
-
-                                    IDictionary<string, object> newArr = new Dictionary<string, object>();
-                                    // Или ИД или -1 у новой строки коллекции обработка -1 в изменениях
-                                    idstr = long.Parse(arr["Id"].ToString());
-
-                                    bool writeId = false;
-
-                                    // Не новое значение. Новое всегда записываем на изменнение
-                                    if (idstr != -1)
-                                    {
-                                        foreach (var it in arr)
-                                        {
-                                            bool change = false;
-                                            var реквизитКоллекции = реквизитыКоллекции.Where(r => r.Key == it.Key).First();
-
-                                            var NavigPropertiesКоллекции = типОбъектаКоллекции.NavigationProperties().Where(s => s.Name == it.Key);
-
-                                            if (NavigPropertiesКоллекции.Any())
-                                            {
-                                                var val = it.Value;
-
-
-                                                var whe = arrsOld.Where(i => i["Id"].Equals(idstr)); // && !((IDictionary<string, object>)i[it.Key])["Id"].Equals(id)
-
-
-                                                if (whe.Any())
-                                                {
-                                                    var oldVal = whe.Select(i => i[it.Key]).First();
-
-                                                    // Всегда был ноль, значит равны, по другому не хочет 
-                                                    if (oldVal == null && val == null)
-                                                        continue;
-                                                    // Старое значение null, а новое нет, тогда запишем на изменение
-                                                    if (oldVal == null && val != null)
-                                                    {
-                                                        // Запишем на изменение
-                                                        newArr.Add(it.Key, val);
-                                                        change = true;
-
-                                                    }
-                                                    // Старое значение null, а новое нет, тогда запишем на изменение
-                                                    else if (oldVal != null && val == null)
-                                                    {
-                                                        // Запишем на изменение
-                                                        newArr.Add(it.Key, val);
-                                                        change = true;
-
-                                                    }
-                                                    else
-                                                    {
-                                                        // Есди оба были не пустые, то запишем при расхождению
-                                                        var id = ((IDictionary<string, object>)it.Value)["Id"];
-                                                        var idOld = ((IDictionary<string, object>)oldVal)["Id"];
-                                                        if (!idOld.Equals(id))
-                                                        {
-                                                            // Запишем на изменение
-                                                            newArr.Add(it.Key, val);
-                                                            change = true;
-                                                        }
-                                                    }
-
-
-                                                }
-                                            }
-                                            else
-                                            {
-                                                // Обычный реквизит
-
-                                                var val = it.Value;
-
-                                                var whe = arrsOld.Where(i => i["Id"].Equals(idstr));
-
-                                                if (whe.Any())
-                                                {
-                                                    var oldVal = whe.Select(i => i[it.Key]).First();
-
-                                                    // Всегда был ноль, значит равны, по другому не хочет 
-                                                    if (oldVal == null && val == null)
-                                                        continue;
-                                                    // Старое значение null, а новое нет, тогда запишем на изменение
-                                                    if (oldVal == null && val != null)
-                                                    {
-                                                        // Запишем на изменение
-                                                        newArr.Add(it.Key, val);
-                                                        change = true;
-
-                                                    }
-                                                    // Старое значение null, а новое нет, тогда запишем на изменение
-                                                    else if (oldVal != null && val == null)
-                                                    {
-                                                        // Запишем на изменение
-                                                        newArr.Add(it.Key, val);
-                                                        change = true;
-
-                                                    }
-                                                    // Есди оба были не пустые, то запишем при расхождении
-                                                    else if (!oldVal.Equals(val))
-                                                    {
-                                                        // Запишем на изменение
-                                                        newArr.Add(it.Key, val);
-                                                        change = true;
-
-                                                    }
-
-                                                }
-
-                                            }
-
-                                            // Запишем ИД строки коллекции в которой было изменение если не записывали
-                                            if (change && !writeId)
-                                            {
-                                                newArr.Add("Id", idstr);
-                                                writeId = true;
-                                            }
-
-                                        }
-                                    }
-                                    else
-                                    {
-                                        foreach (var it in arr)
-                                        {
-                                            if (it.Key != "MemoIT")
-                                                // Тут новая строка коллекции
-                                                newArr.Add(it.Key, it.Value);
-                                        }
-
-                                    }
-
-                                    // Сложим если были изменения
-                                    if (newArr.Any())
-                                        newArrs.Add(newArr);
-                                }
-
-                                // Запишем изменения если были
-                                if (newArrs.Any())
-                                    изменения.Add(item.Key, newArrs.ToArray());
-                            }
-
-
-                        }
-
-                    }
-                    catch (Exception ex)
-                    {
-                        var d = ex.Message;
-                    }
-
+                    continue;
                 }
 
+                if (типРеквизита == ТипРеквизита.Сущность)
+                {
+                    if (ОтличаютсяПоИд(староеЗначение, item.Value))
+                        изменения[item.Key] = item.Value;
+
+                    continue;
+                }
+
+                // Обычный
+                if (Отличаются(староеЗначение, item.Value))
+                    изменения[item.Key] = item.Value;
             }
 
             return изменения;
+        }
 
+        /// <summary>
+        /// Сравнение обычных значений с учётом null: считаются разными,
+        /// если один null, а другой нет, либо строковые представления расходятся.
+        /// </summary>
+        private static bool Отличаются(object староеЗначение, object значение)
+        {
+            if (староеЗначение == null && значение == null)
+                return false;
+            if (староеЗначение == null || значение == null)
+                return true;
+
+            return староеЗначение.ToString() != значение.ToString();
+        }
+
+        /// <summary>
+        /// Сравнение значений-сущностей по Id.
+        /// </summary>
+        private static bool ОтличаютсяПоИд(object староеЗначение, object значение)
+        {
+            if (староеЗначение == null && значение == null)
+                return false;
+            if (староеЗначение == null || значение == null)
+                return true;
+
+            var id = ((IDictionary<string, object>)значение)["Id"];
+            var idOld = ((IDictionary<string, object>)староеЗначение)["Id"];
+
+            return !idOld.Equals(id);
+        }
+
+        /// <summary>
+        /// Сравнение новой коллекции со старой.
+        /// Строки с Id = -1 пишутся целиком (кроме MemoIT),
+        /// существующие — только изменённые реквизиты с добавленным Id строки.
+        /// Возвращает массив изменений либо null, если их нет.
+        /// </summary>
+        private IDictionary<string, object>[] СравнитьКоллекцию(IEdmModel edmModel, string имя, object новоеЗначение, object староеЗначение)
+        {
+            var свойство = ТипОбъекта.FindProperty(имя) as IEdmNavigationProperty;
+            var типСущ = ЭлементEdmМодели.FindNavigationTarget(свойство);
+            var типОбъектаКоллекции = ПолучитьНабор(edmModel, типСущ.Name).EntityType();
+            var навигационныеИмена = типОбъектаКоллекции.NavigationProperties().Select(n => n.Name).ToList();
+
+            if (!(новоеЗначение is IDictionary<string, object>[] новые))
+                return null;
+
+            var старые = староеЗначение as IDictionary<string, object>[];
+            var результат = new List<IDictionary<string, object>>();
+
+            foreach (var строка in новые)
+            {
+                if (!строка.ContainsKey("Id"))
+                    continue;
+
+                long идСтроки = long.Parse(строка["Id"].ToString());
+
+                if (идСтроки == -1)
+                {
+                    // Новая строка коллекции — пишем целиком
+                    var новая = new Dictionary<string, object>();
+                    foreach (var it in строка)
+                    {
+                        if (it.Key != "MemoIT")
+                            новая[it.Key] = it.Value;
+                    }
+
+                    if (новая.Any())
+                        результат.Add(новая);
+
+                    continue;
+                }
+
+                // Существующая строка: добавляем только изменённые реквизиты
+                var старая = старые != null
+                    ? старые.FirstOrDefault(i => i.ContainsKey("Id") && i["Id"].Equals(идСтроки))
+                    : null;
+
+                if (старая == null)
+                    continue;
+
+                var изменённая = new Dictionary<string, object>();
+                bool естьИзменения = false;
+
+                foreach (var it in строка)
+                {
+                    if (!старая.ContainsKey(it.Key))
+                        continue; // в старых данных реквизита нет — сравнить не с чем
+
+                    var отличается = навигационныеИмена.Contains(it.Key)
+                        ? ОтличаютсяПоИд(старая[it.Key], it.Value)
+                        : Отличаются(старая[it.Key], it.Value);
+
+                    if (отличается)
+                    {
+                        изменённая[it.Key] = it.Value;
+                        естьИзменения = true;
+                    }
+                }
+
+                if (естьИзменения)
+                {
+                    изменённая["Id"] = идСтроки;
+                    результат.Add(изменённая);
+                }
+            }
+
+            return результат.Any() ? результат.ToArray() : null;
         }
 
         #endregion
-
-
-
     }
 }
