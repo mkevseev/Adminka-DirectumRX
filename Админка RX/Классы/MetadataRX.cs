@@ -23,169 +23,106 @@ namespace Админка_RX.Классы
 
     public class MetadataRX
     {
-        private static Properties.Settings Параметры = Properties.Settings.Default;
+        private static readonly Properties.Settings Параметры = Properties.Settings.Default;
 
-        private static string Url = Параметры.Ссылка;
-        // URL сервиса интеграции
-        private static string OdataUrl = Url + "/integration/odata/";
-        private static string MetadataUrl = Url + "/integration/odata/$metadata";
+        #region Метаданные
 
-        // Логин для Basic-аутентификации.
-        private static string Login = Параметры.Логин;
-
-        // Пароль для Basic-аутентификации.
-        private static string Password = Параметры.Пароль;
-
-
-
-
-
-        public static XmlDocument ПолучитьМетаданные()
+        /// <summary>
+        /// Метаданные в виде XML. Без аргументов — параметры берутся из настроек.
+        /// </summary>
+        public static XmlDocument ПолучитьМетаданные(string url = null, string login = null, string password = null)
         {
-            // Create a request for the URL. 
-            WebRequest request = WebRequest.Create(MetadataUrl);
-
-            //set the credentials.
-            request.Credentials = CredentialCache.DefaultCredentials;
-
-            var authenticationHeaderValue = Convert.ToBase64String(Encoding.UTF8.GetBytes($"{Login}:{Password}"));
-            request.Headers.Add("Authorization", "Basic " + authenticationHeaderValue);
-
-            // Get the response.
-            WebResponse response = request.GetResponse();
-
-            // Get the stream containing content returned by the server.
-            Stream dataStream = response.GetResponseStream();
-
-            // Open the stream using a StreamReader for easy access.
-            StreamReader reader = new StreamReader(dataStream);
-
-            // Read the content.
-            string responseFromServer = reader.ReadToEnd();
-
-            XmlDocument xmlDoc = new XmlDocument();
-            xmlDoc.Load(new StringReader(responseFromServer));
-            xmlDoc.Save(@"C:\Новая папка (2)\ff.xml");
-            // Clean up the streams and the response.
-            reader.Close();
-            response.Close();
-
-            return xmlDoc;
+            using (var поток = ПолучитьМетаданныеStream(url, login, password))
+            using (var reader = new StreamReader(поток))
+            {
+                var xmlDoc = new XmlDocument();
+                xmlDoc.LoadXml(reader.ReadToEnd());
+                xmlDoc.Save(@"C:\Новая папка (2)\ff.xml");
+                return xmlDoc;
+            }
         }
 
-        public static Stream ПолучитьМетаданныеStream()
+        /// <summary>
+        /// Поток с метаданными. Без аргументов — параметры берутся из настроек.
+        /// При ошибке возвращает null.
+        /// </summary>
+        public static Stream ПолучитьМетаданныеStream(string url = null, string login = null, string password = null)
         {
+            url = url ?? Параметры.Ссылка;
+            login = login ?? Параметры.Логин;
+            password = password ?? Параметры.Пароль;
+
+            var metadataUrl = url.TrimEnd('/') + "/integration/odata/$metadata";
 
             try
             {
-                HttpWebRequest request = (HttpWebRequest)WebRequest.Create(MetadataUrl);
-
-                //set the credentials.
+                var request = (HttpWebRequest)WebRequest.Create(metadataUrl);
                 request.Credentials = CredentialCache.DefaultCredentials;
 
-                var authenticationHeaderValue = Convert.ToBase64String(Encoding.UTF8.GetBytes($"{Login}:{Password}"));
+                var authenticationHeaderValue = Convert.ToBase64String(Encoding.UTF8.GetBytes($"{login}:{password}"));
                 request.Headers.Add("Authorization", "Basic " + authenticationHeaderValue);
 
-                // Настройка запроса...
-                HttpWebResponse response = (HttpWebResponse)request.GetResponse();
-                // Обработка ответа
+                var response = (HttpWebResponse)request.GetResponse();
                 return response.GetResponseStream();
             }
             catch (WebException ex)
             {
-                // Здесь можно проанализировать ex.Response, чтобы понять природу ошибки
                 if (ex.Response is HttpWebResponse httpResponse)
-                {
-                    HttpStatusCode statusCode = httpResponse.StatusCode;
-                    // Логируем или обрабатываем разные коды статусов
-                    MessageBox.Show($"Ошибка с кодом: {statusCode}");
-                }
-                // Также можно получить сообщение об ошибке
+                    MessageBox.Show($"Ошибка с кодом: {httpResponse.StatusCode}");
                 MessageBox.Show($"Сообщение: {ex.Message}");
+                return null;
             }
-
-            //// Create a request for the URL. 
-            //WebRequest request = WebRequest.Create(MetadataUrl);
-
-            ////set the credentials.
-            //request.Credentials = CredentialCache.DefaultCredentials;
-
-            //var authenticationHeaderValue = Convert.ToBase64String(Encoding.UTF8.GetBytes($"{Login}:{Password}"));
-            //request.Headers.Add("Authorization", "Basic " + authenticationHeaderValue);
-
-            //// Get the response.
-            //WebResponse response = request.GetResponse();
-
-            //// Get the stream containing content returned by the server.
-            //return response.GetResponseStream();
-
-            return null;
         }
 
-
-        public static IEdmModel ПолучитьEdmМодель()
+        /// <summary>
+        /// EDM-модель метаданных. Без аргументов — параметры берутся из настроек.
+        /// </summary>
+        public static IEdmModel ПолучитьEdmМодель(string url = null, string login = null, string password = null)
         {
-            IEdmModel edmModel = null;
-            using (Stream ss = MetadataRX.ПолучитьМетаданныеStream())
+            using (var поток = ПолучитьМетаданныеStream(url, login, password))
             {
-                if (ss == null)
+                if (поток == null)
                     return null;
-                XmlTextReader reader = new XmlTextReader(ss);
 
-                edmModel = CsdlReader.Parse(reader);
+                var reader = new XmlTextReader(поток);
+                return CsdlReader.Parse(reader);
             }
-
-            return edmModel;
         }
 
-        public static IEdmModel ПолучитьEdmМодель(string url, string login, string password)
+        /// <summary>
+        /// Загрузка XML метаданных: из переданного потока либо повторным запросом к серверу.
+        /// </summary>
+        private static XDocument ЗагрузитьXml(Stream поток)
         {
-            Url = url;
-            MetadataUrl = Url + "/integration/odata/$metadata";
-            Login = login;
-            Password = password;
+            if (поток != null)
+                return XDocument.Load(поток);
 
-            return ПолучитьEdmМодель();
+            using (var stream = ПолучитьМетаданныеStream())
+                return XDocument.Load(stream);
         }
+
+        #endregion
+
+        #region Наборы и типы
 
         public static List<string> ПолучитьТипыСущностей(IEdmModel edm)
         {
-
-            //var elements = edm.EntityContainer.Elements;
-            var elements = edm.EntityContainer.EntitySets();
             var значения = new List<string>();
 
-            elements = elements.OrderBy(e => e.Name);
-            foreach (IEdmEntitySet elem in elements)
+            foreach (var elem in edm.EntityContainer.EntitySets().OrderBy(e => e.Name))
             {
-                var структТип = MetadataRX.ПолучитьСтруктурированныйТип(elem);
+                var типСущности = (IEdmEntityType)elem.EntityType();
 
-                var baseType2 = структТип as IEdmEntityType; // entity name
+                var реквизиты = ПолучитьВсеРеквизитыТипа(типСущности, new List<IEdmProperty>());
 
-                var baseType = структТип.BaseType; // entity name
-
-                var propertys = ПолучитьВсеРеквизитыТипа(структТип, new List<IEdmProperty>());
-
-                // Если нет реквиитов или только ИД, то пропускаем вообще
-                if (!propertys.Any())
-                    continue;
-                else if (propertys.Count() == 1 && propertys.First().Name == "Id")
-                    continue;
-                else if (propertys.Count() == 1)
+                // Если реквизитов нет или только ИД — пропускаем.
+                if (реквизиты.Count <= 1)
                     continue;
 
-                if (!НужныйТипСущности(baseType2))
+                if (!НужныйТипСущности(типСущности))
                     continue;
-
-                var schemaType = baseType2 as IEdmSchemaType;
 
                 значения.Add(elem.Name);
-
-                //if (baseType != null && DirectumRX.НужныйТипСущности(baseType))
-                //    значения.Add(elem.Name);
-                //else if (baseType == null)
-                //    значения.Add(elem.Name);
-
             }
 
             return значения;
@@ -193,87 +130,42 @@ namespace Админка_RX.Классы
 
         public static IEdmEntitySet ПолучитьНабор(IEdmModel edm, string имя)
         {
-
-            try
-            {
-                var f = edm.FindDeclaredEntitySet(имя);
-                return f;
-            }
-            catch (System.StackOverflowException)
-            { return null; }
-
+            return edm.FindDeclaredEntitySet(имя);
         }
 
         public static IEdmEntitySet ПолучитьНабор(IEdmModel model, IEdmEntityType entityType)
         {
-            IEdmEntitySet entitySet = null;
-            // Проходим по всем контейнерам в модели
-            foreach (var container in model.SchemaElements.OfType<IEdmEntityContainer>())
-            {
-                entitySet = container.EntitySets().FirstOrDefault(s => s.EntityType() == entityType);
-                if (entitySet != null)
-                    continue;
-            }
-
-            return entitySet;
+            // Проходим по всем контейнерам в модели.
+            return model.SchemaElements.OfType<IEdmEntityContainer>()
+                .SelectMany(c => c.EntitySets())
+                .FirstOrDefault(s => s.EntityType() == entityType);
         }
-
 
         public static IEdmEntitySet ПолучитьРеквизитыТипаРеквизита(IEdmModel edm, string имя)
         {
-            var elements = edm.EntityContainer.Elements;
-
-            foreach (IEdmEntitySet entity in elements)
-            {
-                string entityName = entity.Name; // entity name
-
-                IEdmCollectionType edmCollectionType = (IEdmCollectionType)entity.Type;
-                IEdmType edmType = edmCollectionType.ElementType.Definition;
-
-                IEdmEntityType edmStructuredType = edmType as IEdmEntityType;
-                if (имя == edmStructuredType.Name)
-                    return entity;
-
-            }
-
-
-
-
-
-            //elements.Where(e => e.);
-
-            return null;
+            return edm.EntityContainer.Elements.OfType<IEdmEntitySet>()
+                .FirstOrDefault(e => e.EntityType().Name == имя);
         }
 
         public static List<string> ПолучитьИменаНаследников(IEdmModel edm, string тип)
         {
-
-            var элементEdmМодели = MetadataRX.ПолучитьНабор(edm, тип);
-            var структурныйТип = MetadataRX.ПолучитьСтруктурированныйТип(элементEdmМодели);
-
             var значения = new List<string>();
 
-            IEdmEntityType baseType = структурныйТип as IEdmEntityType;
+            var набор = ПолучитьНабор(edm, тип);
+            if (набор == null)
+                return значения;
+
+            var типСущности = набор.EntityType() as IEdmEntityType;
+
             // 10 наследников
-            int i = 10;
-
-            for (int j = 1; j != i && baseType != null; j++)
+            for (int уровень = 0; уровень < 9 && типСущности != null; уровень++)
             {
-                var type = baseType;
+                var наборТипа = ПолучитьРеквизитыТипаРеквизита(edm, типСущности.Name);
+                if (наборТипа != null && наборТипа.Name != тип)
+                    значения.Add(наборТипа.Name);
 
-                var name = type.Name;
-                var едмМодель = MetadataRX.ПолучитьРеквизитыТипаРеквизита(edm, name);
-                if (едмМодель.Name != тип)
-                    значения.Add(едмМодель.Name);
-
-                if (baseType == type)
-                    baseType = baseType.BaseType as IEdmEntityType;
-
+                типСущности = типСущности.BaseType as IEdmEntityType;
             }
-
-
-
-
 
             return значения;
         }
@@ -283,94 +175,71 @@ namespace Админка_RX.Классы
             if (string.IsNullOrEmpty(тип))
                 return list;
 
-            var элементEdmМодели = MetadataRX.ПолучитьНабор(edm, тип);
-            var структурныйТип = MetadataRX.ПолучитьСтруктурированныйТип(элементEdmМодели);
-
-
-            IEdmEntityType baseType = структурныйТип as IEdmEntityType;
-
-
-            var type = baseType.Name;
-            string name = string.Empty;
-            типИТипыСущности.TryGetValue(type, out name);
-
-            if (основнойТип != name)
-                list.Add(name);
-
-
-            if (baseType.BaseType != null)
-            {
-                name = string.Empty;
-                типИТипыСущности.TryGetValue(((IEdmEntityType)baseType.BaseType).Name, out name);
-                return ПолучитьИменаНаследников(edm, основнойТип, name, list, типИТипыСущности);
-            }
-            else
+            var набор = ПолучитьНабор(edm, тип);
+            if (набор == null)
                 return list;
-        }
 
+            var типСущности = набор.EntityType() as IEdmEntityType;
+
+            string имяСущности;
+            типИТипыСущности.TryGetValue(типСущности.Name, out имяСущности);
+
+            if (основнойТип != имяСущности)
+                list.Add(имяСущности);
+
+            var базовый = типСущности.BaseType as IEdmEntityType;
+            if (базовый == null)
+                return list;
+
+            string имяБазового;
+            типИТипыСущности.TryGetValue(базовый.Name, out имяБазового);
+            return ПолучитьИменаНаследников(edm, основнойТип, имяБазового, list, типИТипыСущности);
+        }
 
         public static IDictionary<string, string> ПолучитьТипыИТипыСущности(IEdmModel edm, List<string> типыСущностей)
         {
-            IDictionary<string, string> типыСущностиИТип = new Dictionary<string, string>();
+            var типыСущностиИТип = new Dictionary<string, string>();
 
             foreach (var тип in типыСущностей)
             {
-                var элементEdmМодели = MetadataRX.ПолучитьНабор(edm, тип);
-                if (элементEdmМодели != null)
-                {
-                    var структурныйТип = MetadataRX.ПолучитьСтруктурированныйТип(элементEdmМодели);
-                    IEdmEntityType baseType = структурныйТип as IEdmEntityType;
-                    if (!типыСущностиИТип.ContainsKey(baseType.Name))
-                        типыСущностиИТип.Add(baseType.Name, тип);
+                var набор = ПолучитьНабор(edm, тип);
+                if (набор == null)
+                    continue;
 
-                }
+                var имяТипа = набор.EntityType().Name;
+                if (!типыСущностиИТип.ContainsKey(имяТипа))
+                    типыСущностиИТип.Add(имяТипа, тип);
             }
 
             return типыСущностиИТип;
         }
 
-
         public static IEdmStructuredType ПолучитьСтруктурированныйТип(IEdmEntitySet entity)
         {
-            var entityType = entity.EntityType(); // entity name
-
-            return entityType;
+            return entity.EntityType();
         }
 
+        #endregion
 
+        #region Реквизиты
 
         public static bool БазовыйТип(string тип)
         {
-            //String
-            //Boolean
-            //DateTimeOffset
-            //Int32
-            //Int64
-            //Double
             switch (тип)
             {
                 case "String":
-                    return true;
                 case "Boolean":
-                    return true;
                 case "DateTimeOffset":
-                    return true;
                 case "Int32":
-                    return true;
                 case "Int64":
-                    return true;
                 case "Double":
-                    return true;
                 case "Guid":
-                    return true;
                 case "DateTime": // Д5
                     return true;
-
                 default:
                     return false;
             }
         }
-
 
         public enum ТипВвода
         {
@@ -386,142 +255,66 @@ namespace Админка_RX.Классы
 
         public static void ОпределитьТипВвода(string типОбычногоРеквизита, ref ТипВвода типВвода)
         {
-            типВвода = ТипВвода.Все;
-
-            switch (типОбычногоРеквизита)
-            {
-                case "String":
-                    типВвода = ТипВвода.String;
-                    break;
-
-                case "Boolean":
-                    типВвода = ТипВвода.Boolean;
-                    break;
-
-                case "DateTimeOffset":
-                    типВвода = ТипВвода.DateTimeOffset;
-                    break;
-
-                case "Int32":
-                    типВвода = ТипВвода.Int32;
-                    break;
-
-                case "Int64":
-                    типВвода = ТипВвода.Int64;
-                    break;
-
-                case "Double":
-                    типВвода = ТипВвода.Double;
-                    break;
-
-                case "Guid":
-                    типВвода = ТипВвода.Guid;
-                    break;
-
-
-                default:
-
-                    break;
-
-            }
+            типВвода = Enum.TryParse(типОбычногоРеквизита, out ТипВвода результат) && результат != ТипВвода.Все
+                ? результат
+                : ТипВвода.Все;
         }
 
         public static string ПолучитьИмяТипаРеквизита(IEdmProperty property)
         {
-            if (property.PropertyKind == EdmPropertyKind.Navigation)
-                return ((IEdmEntityType)property.Type.Definition).Name;
             if (property.PropertyKind == EdmPropertyKind.Structural)
                 return ((IEdmPrimitiveType)property.Type.Definition).Name;
-
 
             return ((IEdmEntityType)property.Type.Definition).Name;
         }
 
-
-
         public static IDictionary<string, object> ПолучитьВсеРеквизитыТипа(IEdmStructuredType edmType, IDictionary<string, object> лист)
         {
-            IEdmEntityType baseType = (IEdmEntityType)edmType;
-
-            var name = baseType.Name;
-
-
-
-            foreach (IEdmProperty property in edmType.DeclaredProperties)
+            var тип = edmType;
+            while (тип != null)
             {
+                foreach (IEdmProperty property in тип.DeclaredProperties)
+                {
+                    if (лист.ContainsKey(property.Name))
+                        continue;
 
-                // Имя реквизита
-                string propertyName = property.Name;
-
-                IEdmType edmType2 = property.Type.Definition;
-                string elementName = ПолучитьИмяТипаРеквизита(property);
-
-                var типРеквизита = ПолучитьТипРеквизита(property);
-
-                if (типРеквизита == ТипРеквизита.Обычный)
-                    if (!лист.ContainsKey(propertyName))
-                        лист.Add(propertyName, elementName);
-
-
-                if (типРеквизита == ТипРеквизита.Сущность)
-                    if (!лист.ContainsKey(propertyName))
-                        лист.Add(propertyName, elementName);
-
-
-                if (типРеквизита == ТипРеквизита.Коллекция)
-                    if (!лист.ContainsKey(propertyName))
-                        лист.Add(propertyName, elementName);
-
-
+                    лист.Add(property.Name, ПолучитьИмяТипаРеквизита(property));
+                }
+                тип = тип.BaseType;
             }
 
-
-            if (edmType.BaseType != null)
-                return ПолучитьВсеРеквизитыТипа(edmType.BaseType, лист);
-            else
-                return лист;
+            return лист;
         }
 
         public static List<IEdmProperty> ПолучитьВсеРеквизитыТипа(IEdmStructuredType edmType, List<IEdmProperty> лист)
         {
-            IEdmEntityType baseType = (IEdmEntityType)edmType;
+            var тип = edmType;
+            while (тип != null)
+            {
+                лист.AddRange(тип.DeclaredProperties);
+                тип = тип.BaseType;
+            }
 
-            var name = baseType.Name;
-
-
-
-            foreach (IEdmProperty property in edmType.DeclaredProperties)
-                лист.Add(property);
-
-
-            if (edmType.BaseType != null)
-                return ПолучитьВсеРеквизитыТипа(edmType.BaseType, лист);
-            else
-                return лист;
+            return лист;
         }
 
         public static ТипРеквизита? ПолучитьТипРеквизита(IEdmProperty property)
         {
             if (property == null)
                 return null;
-            // Имя реквизита
-            string propertyName = property.Name;
 
-            IEdmType type = property.Type.Definition;
-
-            if (type.TypeKind == EdmTypeKind.Primitive)
-                return ТипРеквизита.Обычный;
-
-            if (type.TypeKind == EdmTypeKind.Entity)
-                return ТипРеквизита.Сущность;
-
-            if (type.TypeKind == EdmTypeKind.Collection)
-                return ТипРеквизита.Коллекция;
-
-            return null;
-
+            switch (property.Type.Definition.TypeKind)
+            {
+                case EdmTypeKind.Primitive:
+                    return ТипРеквизита.Обычный;
+                case EdmTypeKind.Entity:
+                    return ТипРеквизита.Сущность;
+                case EdmTypeKind.Collection:
+                    return ТипРеквизита.Коллекция;
+                default:
+                    return null;
+            }
         }
-
 
         public enum ТипРеквизита
         {
@@ -530,132 +323,109 @@ namespace Админка_RX.Классы
             Коллекция
         }
 
+        private static readonly string[] ИсключаемыеТипы =
+        {
+            "Sungero.IntegrationService.Models.Generated.Workflow", // Задачи и задания
+            "IOfficialDocumentTrackingDto",
+            "IElectronicDocumentVersionsDto", // Версии документа (есть примеры как добавлять, не тут уж точно)
+            "IGroupRecipientLinksDto"
+        };
+
         public static bool НужныйТипСущности(IEdmEntityType тип)
         {
-            IEdmStructuredType baseType = тип;
-            // 10 наследников
-
-            int i = 10;
-            bool ok = true;
-
-            for (int j = 1; j != i && baseType != null; j++)
+            var текущий = (IEdmStructuredType)тип;
+            while (текущий != null)
             {
-                var type = baseType;
-                var ss = baseType as IEdmEntityType;
-                var nameFull = ss.FullName();
-                if (nameFull.Contains("Sungero.IntegrationService.Models.Generated.Workflow") || // Задачи и задания
+                var полноИмя = ((IEdmEntityType)текущий).FullName();
+                if (ИсключаемыеТипы.Any(т => полноИмя.Contains(т)))
+                    return false;
 
-                    nameFull.Contains("IOfficialDocumentTrackingDto") ||
-                    nameFull.Contains("IElectronicDocumentVersionsDto") || // Версии документа (есть примеры как добавлять, не тут уж точно)
-                    nameFull.Contains("IGroupRecipientLinksDto")
-                    )
-                {
-                    ok = false;
-                    break;
-                }
-
-                if (baseType == type)
-                    baseType = baseType.BaseType;
+                текущий = текущий.BaseType;
             }
 
-            return ok;
+            return true;
         }
-
 
         public static async Task<IDictionary<string, object>> Поиск(ODataClient oDataClient, IEdmModel edmModel, string Имя, string[] ДопРеквизиты, List<string> РеквизитыСравнения)
         {
-            IDictionary<string, object> изменения = new Dictionary<string, object>();
-
-            var элементEdmМодели = MetadataRX.ПолучитьНабор(edmModel, Имя);
-
-            var структурныйТип = MetadataRX.ПолучитьСтруктурированныйТип(элементEdmМодели);
-            // Получим все имена и типы реквизитов типа сущности для дальнейшего сравнения 
-            var типОбъекта = элементEdmМодели.EntityType();
-            var nameType = типОбъекта.Name;
-
-            IDictionary<string, object> всеРеквизиты = new Dictionary<string, object>();
-            var реквизиты = MetadataRX.ПолучитьВсеРеквизитыТипа(структурныйТип, всеРеквизиты);
-
-            return изменения;
+            // Заглушка: пока ничего не ищет и всегда возвращает пустой результат.
+            return new Dictionary<string, object>();
         }
-
 
         public static string РусскоеИмяРеквизита(IEdmModel edm, string имяРеквизита, string типРеквизита, string типСущности)
         {
             string имя = string.Empty;
             var Файлы = Параметры.Файлы;
 
-            var типы = MetadataRX.ПолучитьИменаНаследников(edm, типСущности);
-
+            var типы = ПолучитьИменаНаследников(edm, типСущности);
 
             foreach (var тип in типы)
             {
-                var элементEdmМодели = MetadataRX.ПолучитьНабор(edm, тип);
+                var набор = ПолучитьНабор(edm, тип);
+                if (набор == null)
+                    continue;
 
-                var структурныйТип = MetadataRX.ПолучитьСтруктурированныйТип(элементEdmМодели);
+                var имяТипа = набор.EntityType().Name;
+                if (!Файлы.Tables.Contains(имяТипа))
+                    continue;
 
-                var типОбъекта = элементEdmМодели.EntityType();
-
-                var name = типОбъекта.Name;
-                if (Файлы.Tables.Contains(name))
+                var tab = Файлы.Tables[имяТипа];
+                // Обычный
+                if (tab.Columns.Contains("Property_" + имяРеквизита))
                 {
-                    var tab = Файлы.Tables[name];
-                    // Обычный
-                    if (tab.Columns.Contains("Property_" + имяРеквизита))
-                    {
-                        var ind = tab.Columns.IndexOf("Property_" + имяРеквизита);
-                        имя = tab.Rows[0][ind].ToString();
-                    }
-
-                    // Enum 
-                    //if (tab.Columns.Contains("Enum_" + имяРеквизита))
-                    //{
-                    //    var ind = tab.Columns.IndexOf("Enum_" + имяРеквизита);
-                    //    имя =
-                    //}
+                    var ind = tab.Columns.IndexOf("Property_" + имяРеквизита);
+                    имя = tab.Rows[0][ind].ToString();
                 }
+
+                // Enum
+                //if (tab.Columns.Contains("Enum_" + имяРеквизита))
+                //{
+                //    var ind = tab.Columns.IndexOf("Enum_" + имяРеквизита);
+                //    имя =
+                //}
             }
 
             return имя;
         }
 
-
         public static string ПолучитьИмяТипаСущности(string типСущности)
         {
-            string имяТипаСущности = string.Empty;
+            if (!string.IsNullOrEmpty(типСущности)
+                && типСущности.StartsWith("I")
+                && типСущности.EndsWith("Dto")
+                && типСущности.Length > 4)
+                return типСущности.Substring(1, типСущности.Length - 4);
 
-            if (типСущности.StartsWith("I") && типСущности.EndsWith("Dto"))
-                имяТипаСущности = типСущности.Substring(1, типСущности.Length - 4);
-
-            return имяТипаСущности;
+            return string.Empty;
         }
-
 
         public static string ПолучитьСтрокуФильтра(MetadataRX.ТипВвода типВвода, string name, object val)
         {
-            string filter = string.Empty;
-            // Число
-            if (типВвода == MetadataRX.ТипВвода.Int32 || типВвода == MetadataRX.ТипВвода.Int64 || типВвода == MetadataRX.ТипВвода.Double)
-                filter = string.Format("{0} eq {1}", name, val);
-            // Гуид
-            if (типВвода == MetadataRX.ТипВвода.Guid)
-                filter = string.Format("{0} eq guid'{1}'", name, val);
-            //Строка
-            if (типВвода == MetadataRX.ТипВвода.String)
-                filter = string.Format("contains({0},'{1}')", name, val);
-            // Дата
-            if (типВвода == MetadataRX.ТипВвода.DateTimeOffset)
-                filter = string.Format("{0} eq datetime'{1}'", name, val);
-            // Логическое
-            if (типВвода == MetadataRX.ТипВвода.Boolean)
-                filter = string.Format("{0} eq {1}", name, val);
+            switch (типВвода)
+            {
+                case ТипВвода.Int32:
+                case ТипВвода.Int64:
+                case ТипВвода.Double:
+                case ТипВвода.Boolean:
+                    return string.Format("{0} eq {1}", name, val);
 
+                case ТипВвода.Guid:
+                    return string.Format("{0} eq guid'{1}'", name, val);
 
-            return filter;
+                case ТипВвода.String:
+                    return string.Format("contains({0},'{1}')", name, val);
+
+                case ТипВвода.DateTimeOffset:
+                    return string.Format("{0} eq datetime'{1}'", name, val);
+
+                default:
+                    return string.Empty;
+            }
         }
 
-        #region Новый код
+        #endregion
 
+        #region Новый код
 
         public static List<IEdmEntitySet> ПолучитьВсеНаборы(IEdmModel model)
         {
@@ -663,57 +433,23 @@ namespace Админка_RX.Классы
             if (model == null)
                 return result;
 
-            var elements = model.SchemaElements.ToList();
-
-            if (elements == null || !elements.Any())
-                return result;
-
-            var listSort = elements.OfType<IEdmEntityType>().Select(n => n.Name).Cast<string>().ToList();
-
-            listSort.Sort();
-
-            foreach (var item in listSort)
+            // Неабстрактные типы, у которых есть свой EntitySet. GroupBy — на случай
+            // одинаковых имён типов в разных пространствах имён (берётся первый).
+            foreach (var тип in model.SchemaElements.OfType<IEdmEntityType>()
+                         .Where(t => !t.IsAbstract)
+                         .GroupBy(t => t.Name)
+                         .Select(g => g.First())
+                         .OrderBy(t => t.Name))
             {
-                //if (item.EndsWith("VersionsDto") || item.EndsWith("TrackingDto"))
-                //    continue;
-
-                //if (item == "IAssignmentBaseDto")
-                //    continue;
-
-
-                var entity = elements.OfType<IEdmEntityType>().FirstOrDefault(n => n.Name == item);
-
-                if (entity == null)
-                    continue;
-
-                //// 1. Это наследник? (у него есть базовый тип)
-                //if (entity.BaseType() == null)
-                //    continue;
-
-                // 2. Это НЕ абстрактный тип? (чтобы не брать абстрактные базовые классы)
-                if (entity.IsAbstract)
-                    continue;
-
-                // 3. Ищем EntitySet именно для этого типа
-                var entitySet = ПолучитьНабор(model, entity);
-
-                //if (!НужныйТипСущности(entity))
-                //    continue;
-
-                // Если у типа нет своего EntitySet — значит, он используется только как свойство/навигация у других.
-                // По твоей задаче такие типы нам не нужны.
-                if (entitySet == null)
-                    continue;
-
-                result.Add(entitySet);
+                // Если у типа нет своего EntitySet — значит, он используется только
+                // как свойство/навигация у других. Такие нам не нужны.
+                var entitySet = ПолучитьНабор(model, тип);
+                if (entitySet != null)
+                    result.Add(entitySet);
             }
 
             return result;
         }
-
-
-
-
 
         public static List<IEdmEntitySet> УбратьЛишниеНаборы(List<IEdmEntitySet> всеНаборы, List<IEdmStructuredType> базовыеТипы, IEnumerable<NavigationPropertyCollections> типыКоллекции)
         {
@@ -722,131 +458,76 @@ namespace Админка_RX.Классы
             foreach (var set in всеНаборы)
             {
                 var entityType = set.EntityType();
-                var baseType = entityType;
+                var properties = entityType.Properties().ToList();
+                var keys = entityType.Key().ToList();
 
-                var properties = entityType.Properties();
-                var keys = entityType.Key();
-
-                if (entityType.Name == "ICompanyBaseDto")
-                {
-                    var f = entityType.Name;
-                }
-
-                // Если одинаковое колличество или 1, то пропускаем
-                if (!properties.Any() || properties.Count() == 1 || properties.Count() == keys.Count())
+                // Если реквизитов нет, один или все реквизиты — ключи, то пропускаем.
+                if (properties.Count == 0 || properties.Count == 1 || properties.Count == keys.Count)
                     continue;
 
-                // Если есть в базовых тепах, не добавляем
+                // Если тип есть в базовых типах, не добавляем.
                 if (базовыеТипы.Any(i => ((IEdmEntityType)i).Name == entityType.Name))
                     continue;
 
-                if (!типыКоллекции.Any(n => n.Type.Contains(entityType.FullName())))
-                    result.Add(set);
-
-                for (int j = 1; baseType != null; j++)
+                // Тип выбрасывается, если он сам или любой его предок встречается в типах коллекций.
+                var тип = entityType;
+                var используется = false;
+                while (тип != null && !используется)
                 {
-                    var type = baseType;
-
-                    var nameFull = type.FullTypeName();
-
-                    if (!типыКоллекции.Any(n => n.Type.Contains(nameFull)))
-                    {
-                        if (!result.Contains(set))
-                            result.Add(set);
-                    }
-                    else if (result.Contains(set))
-                        result.Remove(set);
-
-                    if (baseType == type)
-                        baseType = (IEdmEntityType)baseType.BaseType;
+                    var полноИмя = тип.FullTypeName();
+                    используется = типыКоллекции.Any(n => n.Type.Contains(полноИмя));
+                    тип = тип.BaseType as IEdmEntityType;
                 }
+
+                if (!используется)
+                    result.Add(set);
             }
 
             return result;
         }
 
-        //public static List<string> УбратьЛишнихНаследников(List<IEdmEntitySet> наборы, List<IEdmStructuredType> базовыеТипы, List<string> типы)
-        //{
-        //    var лист = new List<string>();
-        //    foreach (var тип in типы)
-        //    {
-        //        var item = наборы.First(i => i.Name == тип);
-        //        if (!базовыеТипы.Any(i => ((IEdmEntityType)i).Name == item.EntityType().Name) && !лист.Contains(тип))
-        //            лист.Add(тип);
-        //    }
-
-        //    return лист;
-        //}
-
-        //public static List<string> УбратьЛишнихНаследников(List<IEdmEntitySet> наборы, List<IEdmStructuredType> базовыеТипы)
-        //{
-        //    var лист = new List<string>();
-        //    foreach (var тип in типы)
-        //    {
-        //        var item = наборы.First(i => i.Name == тип);
-        //        if (!базовыеТипы.Any(i => ((IEdmEntityType)i).Name == item.EntityType().Name) && !лист.Contains(тип))
-        //            лист.Add(тип);
-        //    }
-
-        //    return лист;
-        //}
-
         public static List<IEdmStructuredType> ПолучитьВсеБазовыеТипы(List<IEdmEntitySet> всеНаборы)
         {
             var bases = new List<IEdmStructuredType>();
 
-            // Соберём все базовые типы
+            // Соберём все базовые типы.
             foreach (var set in всеНаборы)
             {
-                var entityType = set.EntityType();
-                var baseType = entityType.BaseType;
-
-                for (int j = 1; baseType != null; j++)
+                var базовый = set.EntityType().BaseType;
+                while (базовый != null)
                 {
-                    var type = baseType;
+                    if (!bases.Contains(базовый))
+                        bases.Add(базовый);
 
-                    if (!bases.Contains(type))
-                        bases.Add(type);
-
-                    if (baseType == type)
-                        baseType = baseType.BaseType;
+                    базовый = базовый.BaseType;
                 }
             }
 
             return bases;
         }
 
-        public static IEnumerable<NavigationPropertyCollections> ПолучитьНавигационноеСвойствоКоллекцию()
+        public static IEnumerable<NavigationPropertyCollections> ПолучитьНавигационноеСвойствоКоллекцию(Stream поток = null)
         {
-            using (Stream stream = MetadataRX.ПолучитьМетаданныеStream())
+            var xdoc = ЗагрузитьXml(поток);
+
+            // Ищем все навигационные свойства-коллекции.
+            var navProps = xdoc
+                .Descendants().Where(n => n.Name.LocalName == "NavigationProperty")
+                .Where(t => t.Attribute("Type")?.Value != null && t.Attribute("Type").Value.StartsWith("Collection("));
+
+            return navProps.Select(t => new NavigationPropertyCollections
             {
-                XDocument xdoc = XDocument.Load(stream);
+                Name = t.Attribute("Name")?.Value,
 
-                XNamespace edmx = "http://schemas.microsoft.com/ado/2007/06/edmx";
-                XNamespace edm = "http://docs.oasis-open.org/odata/ns/edm";
-
-                // Ищем все типы, у которых есть BaseType (значит, они наследники)
-                var navProps = xdoc
-                               .Descendants().Where(n => n.Name.LocalName == "NavigationProperty")
-                //.Where(t => t.Attribute("Name")?.Value == name)
-                .Where(t => t.Attribute("Type").Value != null && t.Attribute("Type").Value.StartsWith("Collection("));
-
-                return navProps.Select(t => new NavigationPropertyCollections
+                Parent = new Parent
                 {
-                    Name = t.Attribute("Name")?.Value,
+                    Name = t.Parent.Attribute("Name")?.Value,
+                    BaseType = t.Parent.Attribute("BaseType")?.Value
+                },
 
-                    Parent = new Parent
-                    {
-                        Name = t.Parent.Attribute("Name")?.Value,
-                        BaseType = t.Parent.Attribute("BaseType")?.Value
-                    },
-
-                    // Удалим Collection(
-                    Type = t.Attribute("Type")?.Value != null ? t.Attribute("Type").Value.Substring(11).TrimEnd(')') : null
-
-                });
-            }
-
+                // Удалим Collection(
+                Type = t.Attribute("Type")?.Value != null ? t.Attribute("Type").Value.Substring(11).TrimEnd(')') : null
+            });
         }
 
         public class NavigationPropertyCollections
@@ -860,54 +541,45 @@ namespace Админка_RX.Классы
         {
             public string Name { get; set; }
             public string BaseType { get; set; }
-
         }
 
         /// <summary>
         /// Возвращает список имён скалярных свойств для всех сущностей (или конкретной, если указать nameFilter).
         /// </summary>
-        public static Dictionary<string, List<string>> GetScalarProperties()
+        public static Dictionary<string, List<string>> GetScalarProperties(Stream поток = null)
         {
             var result = new Dictionary<string, List<string>>();
-            using (Stream stream = MetadataRX.ПолучитьМетаданныеStream())
-            {
-                XDocument xdoc = XDocument.Load(stream);
-                var entityTypes = xdoc
+            var xdoc = ЗагрузитьXml(поток);
+
+            var entityTypes = xdoc
                 .Descendants().Where(n => n.Name.LocalName == "EntityType")
                 // .Where(et => nameFilter == null || et.Attribute("Name")?.Value == nameFilter)
                 .ToList();
 
-                foreach (var et in entityTypes)
+            foreach (var et in entityTypes)
+            {
+                var entityName = et.Attribute("Name")?.Value;
+                var containsMany = et.Attribute("ContainsMany")?.Value;
+                if (string.IsNullOrEmpty(entityName)) continue;
+
+                var scalarProps = new List<string>();
+
+                // Property — это всегда скаляр (Edm.String, Edm.Int32 и т. п.)
+                foreach (var prop in et.Elements().Where(n => n.Name.LocalName == "Property"))
                 {
-                    var entityName = et.Attribute("Name")?.Value;
-                    var containsMany = et.Attribute("ContainsMany")?.Value;
-                    if (string.IsNullOrEmpty(entityName)) continue;
-
-                    var scalarProps = new List<string>();
-
-                    // Property — это всегда скаляр (Edm.String, Edm.Int32 и т. п.)
-                    foreach (var prop in et.Elements().Where(n => n.Name.LocalName == "Property"))
-                    {
-                        var name = prop.Attribute("Name")?.Value;
-                        if (!string.IsNullOrEmpty(name))
-                            scalarProps.Add(name);
-                    }
-
-                    // NavigationProperty — это связи: одиночные или коллекции. Мы их НЕ берём.
-                    // Если хочешь отдельно видеть одиночные ссылки — можно добавить отдельный список.
-
-                    result[entityName] = scalarProps;
+                    var name = prop.Attribute("Name")?.Value;
+                    if (!string.IsNullOrEmpty(name))
+                        scalarProps.Add(name);
                 }
+
+                // NavigationProperty — это связи: одиночные или коллекции. Мы их НЕ берём.
+                // Если хочешь отдельно видеть одиночные ссылки — можно добавить отдельный список.
+
+                result[entityName] = scalarProps;
             }
-
-
-
-
-
 
             return result;
         }
-
 
         // Вспомогательный метод для получения полного имени типа
         private static string GetTypeFullName(IEdmTypeReference typeRef)
@@ -924,8 +596,6 @@ namespace Админка_RX.Классы
             return typeRef.ToString();
         }
 
-
-
         /// <summary>
         /// Ищет все свойства (включая навигационные), которые ссылаются на указанную сущность.
         /// </summary>
@@ -933,36 +603,36 @@ namespace Админка_RX.Классы
         {
             var results = new List<string>();
 
-            var ЭлементEdmМодели = ПолучитьНабор(model, тип);
-            var ТипОбъекта = ЭлементEdmМодели.EntityType();
+            var набор = ПолучитьНабор(model, тип);
+            var типОбъекта = набор.EntityType();
 
-            // 2. Проходим по всем сущностям в модели
+            // Проходим по всем сущностям в модели.
             foreach (var entitySet in model.EntityContainer.EntitySets())
             {
                 var entityType = entitySet.EntityType() as IEdmEntityType;
                 if (entityType == null) continue;
 
-                // Проходим по всем свойствам этой сущности
+                // Проходим по всем свойствам этой сущности.
                 foreach (var property in entityType.DeclaredProperties)
                 {
-                    // Проверяем тип свойства
-                    var propertyType = property.Type as IEdmTypeReference;
+                    // Проверяем тип свойства.
+                    var propertyType = property.Type;
                     if (!propertyType.IsNullable) // игнорируем null, если нужно
                         continue;
 
                     // "IOfficialDocumentDto.DeliveredTo (навигация к Region)"
 
-                    // Сценарий А: Свойство - это сама сущность Region (навигационное свойство)
-                    if (propertyType.IsEntity() && propertyType.AsEntity().Definition == ТипОбъекта)
+                    // Сценарий А: Свойство — это сама сущность Region (навигационное свойство)
+                    if (propertyType.IsEntity() && propertyType.AsEntity().Definition == типОбъекта)
                     {
                         results.Add($"{entitySet.Name}|{property.Name}");
                     }
 
-                    // Сценарий Б: Свойство - это коллекция сущностей Region
+                    // Сценарий Б: Свойство — это коллекция сущностей Region
                     if (propertyType.IsCollection() && propertyType.AsCollection().ElementType().IsEntity())
                     {
                         var elementType = propertyType.AsCollection().ElementType().AsEntity().Definition;
-                        if (elementType == ТипОбъекта)
+                        if (elementType == типОбъекта)
                         {
                             results.Add($"{entitySet.Name}|{property.Name}");
                         }
@@ -972,8 +642,6 @@ namespace Админка_RX.Классы
 
             return results;
         }
-
-
 
         #endregion
 
