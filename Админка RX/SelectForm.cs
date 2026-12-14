@@ -3,6 +3,7 @@ using Simple.OData.Client;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using System.Windows.Forms.VisualStyles;
@@ -408,101 +409,37 @@ namespace Админка_RX
 
         private void FiltrMenuItemMenuItem_Click(object sender, EventArgs e)
         {
-            var selects = Фильтр.SelectedCells;
-            var rowsInd = new List<int>();
+            var selectedCells = Фильтр.SelectedCells;
 
-            foreach (DataGridViewCell cell in selects)
+            if (selectedCells.Count == 0)
+                return;
+
+            // Берём ПЕРВУЮ ячейку коллекции, у неё уже есть ColumnIndex
+            DataGridViewCell firstCell = selectedCells[0];
+            int firstColumnIndex = firstCell.ColumnIndex;
+
+            string columnName = Фильтр.Columns[firstColumnIndex].Name;
+
+            var property = ТипОбъекта.FindProperty(columnName);
+            if (property == null)
             {
-                var columIndx = Фильтр.Columns["Id"].Index;
-                int rowInd = cell.RowIndex;
-                int columnInd = cell.ColumnIndex;
-                var name = Фильтр.Columns[columnInd].Name;
+                MessageBox.Show("Не найдено свойство EDM для колонки '" + columnName + "'", "Ошибка",
+                    MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
+            }
 
-                var property = ТипОбъекта.FindProperty(name);
+            var filterDialog = new Диалоги.Фильтр(EDMModel, property);
 
-                var type = property.Type;
+            if (filterDialog.Result == null)
+                return; // пользователь закрыл окно без OK
 
-                var f = new Диалоги.Фильтр(EDMModel, property);
+            string oDataFilterString = Диалоги.ODataFilterBuilder.BuildOne(filterDialog.Result);
 
-                if (f.Result == null)
-                    return;
-
-                var result = f.Result;
-
-                var фильтр = Диалоги.ODataFilterBuilder.BuildOne(f.Result);
-
-                Фильтр.Rows[rowInd].Cells[columnInd].Value = фильтр;
-
-
-
-                //    var dialog = Диалоги.Создать("Выбор");
-
-                //Диалоги.Выбрать("Выбор", new List<string> { "выавыаываыва", "аваыаыаывывавы выавыаываыва", "аваыаыаывывавы" }.AsEnumerable());
-
-                //var conditions = new List<FilterCondition>();
-
-                //using (var dlg = new FilterDialog(property))
-                //    if (dlg.ShowDialog(this) == DialogResult.OK)
-                //        conditions.Add(dlg.Result);
-
-                //string filter = ODataFilterBuilder.Build(conditions);
-                //var f = filter;
-
-
-                //}
-
-                //if (типРеквизита == ТипРеквизита.Сущность)
-                //{
-                //    using (SelectForm selForm = new SelectForm())
-                //    {
-                //        selForm.ТипСущности.Text = типСущ.ToString();
-                //        selForm.Тип = типСущ.ToString();
-                //        selForm.ИДЗаписи.Text = Ид;
-                //        selForm.Ид = Ид;
-                //        selForm.Cell = Таблица.Rows[rowInd].Cells[4];
-                //        selForm.ShowDialog();
-                //    }
-
-
-                //    return;
-                //}
-
-                //if (типРеквизита == ТипРеквизита.Коллекция)
-                //{
-
-                //    using (DopChangeForm changeForm = new DopChangeForm())
-                //    {
-                //        changeForm.ТипСущности.Text = типСущ.ToString();
-                //        changeForm.Тип = типСущ.ToString();
-                //        changeForm.ОсновнойТип = Тип;
-                //        changeForm.ИДЗаписи.Text = Ид;
-                //        changeForm.Ид = Ид;
-                //        changeForm.ИмяРеквизита = имяРекв.ToString();
-                //        changeForm.Text += " " + имяРекв.ToString();
-
-                //        changeForm.ShowDialog();
-                //    }
-
-                //    return;
-                //}
-
-
-
-                //using (ChangePropertyForm propertyForm = new ChangePropertyForm())
-                //{
-                //    propertyForm.ТипСущности.Text = Тип;
-                //    propertyForm.Тип = Тип;
-                //    propertyForm.ИДЗаписи.Text = Таблица.Rows[rowInd].Cells[columIndx].Value.ToString();
-                //    propertyForm.Ид = Таблица.Rows[rowInd].Cells[columIndx].Value.ToString();
-                //    propertyForm.ShowDialog();
-
-                //}
-
-                // Берём первую, потом всё
-
-                continue;
-
-
+            // Записываем условие во все выделенные ячейки этого столбца
+            foreach (DataGridViewCell cell in selectedCells)
+            {
+                if (cell.ColumnIndex == firstColumnIndex)
+                    cell.Value = oDataFilterString;
             }
         }
 
@@ -565,12 +502,21 @@ namespace Админка_RX
             СобратьФильтр(indColumn, indRow);
         }
 
+        // Готовое OData-условие в ячейке выглядит как «contains(...)», «X eq 'Y'» и т. п.
+        private static readonly Regex RxODataВыражение = new Regex(
+            @"^(?:contains|startswith|endswith)\s*\(|^[^\s]+\s+(?:eq|ne|gt|ge|lt|le)\s+",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
         private void СобратьФильтр(int indColumn, int indRow)
         {
             string key = Фильтр.Columns[indColumn].Name;
             bool isAny = ЛистФильтра.ContainsKey(key);
             object value = Фильтр.Rows[indRow].Cells[indColumn].Value;
-            bool change = isAny && ЛистФильтра.TryGetValue(key, out object oldValue) && value != null && oldValue != value;
+
+            // Equals вместо != : для строк != сравнивает ссылки, и одинаковый текст
+            // мог считаться «изменённым» (и наоборот)
+            bool change = isAny && ЛистФильтра.TryGetValue(key, out object oldValue)
+                && value != null && !Equals(oldValue, value);
 
             if (change)
             {
@@ -584,7 +530,6 @@ namespace Админка_RX
             {
                 // Удаляем старое значение
                 ЛистФильтра.Remove(key);
-                //return;
             }
 
             // Если не найдено в листе и значение не null
@@ -601,6 +546,21 @@ namespace Админка_RX
                 var name = line.Key;
                 var val = line.Value;
 
+                if (val == null)
+                    continue;
+
+                var text = val.ToString().Trim();
+                if (string.IsNullOrEmpty(text))
+                    continue;
+
+                // Готовое условие из диалога фильтра (contains(...), X eq 'Y', any(...) и т. п.)
+                // берём как есть — обёртку сверху не добавляем
+                if (RxODataВыражение.IsMatch(text))
+                {
+                    фильтр.Add(text);
+                    continue;
+                }
+
                 var property = ТипОбъекта.FindProperty(name);
 
                 var типРеквизита = MetadataRX.ПолучитьТипРеквизита(property);
@@ -609,52 +569,45 @@ namespace Админка_RX
                 {
                     MetadataRX.ТипВвода типВвода = MetadataRX.ТипВвода.Все;
                     MetadataRX.ОпределитьТипВвода(ПолучитьИмяТипаРеквизита(property), ref типВвода);
-                    фильтр.Add($"{val}");
-                    //фильтр.Add($"{MetadataRX.ПолучитьСтрокуФильтра(типВвода, name, val)}");
-
+                    фильтр.Add(MetadataRX.ПолучитьСтрокуФильтра(типВвода, name, val));
                 }
 
                 if (типРеквизита == MetadataRX.ТипРеквизита.Сущность)
                 {
                     bool isID = true;
-                    if (val != null)
+                    foreach (char c in text)
                     {
-                        foreach (char c in val.ToString())
-                        {
-                            if (!char.IsDigit(c))
-                                isID = false;
-                        }
+                        if (!char.IsDigit(c))
+                            isID = false;
                     }
+
                     // Если ИД
                     if (isID)
                     {
-                        фильтр.Add($"{string.Format("{0}/{1} eq {2}", name, "Id", val)}");
+                        фильтр.Add(string.Format("{0}/{1} eq {2}", name, "Id", text));
                     }
+                    // А иначе Имя (кавычки в значении экранируем)
                     else
-                    // А иначе Имя
                     {
-                        фильтр.Add($"{string.Format("contains({0}/{1},'{2}')", name, "Name", val)}");
+                        фильтр.Add(string.Format("contains({0}/{1},'{2}')", name, "Name", text.Replace("'", "''")));
                     }
-
                 }
-
             }
 
             ФильтрТекст.Text = string.Join(" and ", фильтр);
-
         }
 
         private void ФильтрТекст_TextChanged(object sender, EventArgs e)
         {
             var фильтр = ((TextBox)sender).Text;
 
-            if (string.IsNullOrEmpty(фильтр))
-            {
-                Фильтр.DataSource = null;
-                Фильтр.Rows.Clear();
-                Фильтр.Columns.Clear();
-                Фильтр.Refresh();
-            }
+            //if (string.IsNullOrEmpty(фильтр))
+            //{
+            //    Фильтр.DataSource = null;
+            //    Фильтр.Rows.Clear();
+            //    Фильтр.Columns.Clear();
+            //    Фильтр.Refresh();
+            //}
 
             Таблица.DataSource = null;
             Таблица.Rows.Clear();

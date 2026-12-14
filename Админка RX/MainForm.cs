@@ -510,11 +510,6 @@ namespace Админка_RX
                 foreach (var item in значения)
                     names.Add(string.Format("{0}(Id:{1})", item["Name"], item["Id"]));
 
-
-                ////var data = await OData.GetDataAsync(entityName: "IUsers",  top: 50);
-                //var data2 = await OData.GetDataAsync(entityName: "IUsers", top: 500);
-                //var data3 = await OData.GetAllDataAsync(entityName: "IUsers", pageSize: 50);
-
                 names.Sort();
 
                 var box = new ComboBox();
